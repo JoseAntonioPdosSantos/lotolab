@@ -1,13 +1,13 @@
 import { pad } from './api'
-import { ALL, Balls } from './ui'
+import { Balls, numbersOf } from './ui'
 
 const list = (a) => a.map(pad).join(' ')
 
 function Number_({ value, onChange }) {
-  return <input type="number" min="0" max="400" value={value} onChange={(e) => onChange(Number(e.target.value))} />
+  return <input type="number" min="0" max="5000" value={value} onChange={(e) => onChange(Number(e.target.value))} />
 }
 
-export default function Rules({ rules, stats, onChange }) {
+export default function Rules({ game, rules, stats, onChange }) {
   const set = (patch) => onChange({ ...rules, ...patch })
 
   const range = (key, title, note) => {
@@ -59,14 +59,15 @@ export default function Rules({ rules, stats, onChange }) {
       {top('cycleTop', 'Topo do ciclo', stats.cycleTop.length <= 3 ? stats.cycleTop : [])}
       {top('repeatTop', 'Topo dos repetidos', stats.repeatTop)}
       {range('returning', 'Voltam', 'Falharam no último: ' + list(stats.returning))}
-      {range('previous', 'Repetidos do anterior', 'O mais comum é 9.')}
+      {range('previous', 'Repetidos do anterior', game.id === 'lotofacil' ? 'O mais comum é 9.' : 'Dezenas do jogo que saíram no último sorteio.')}
       {range('odd', 'Ímpares')}
       {range('sum', 'Soma das dezenas')}
       <div className="rule">
         <b>Máximo de iguais entre dois jogos</b>
-        <small>Mínimo 5; 0 desliga.</small>
+        <small>0 desliga.</small>
         <Number_ value={rules.maxCommon} onChange={(maxCommon) => set({ maxCommon })} />
       </div>
+      {game.id === 'lotofacil' && (
       <div className="rule wide">
         <label>
           <input type="checkbox" checked={rules.groupsOn} onChange={(e) => set({ groupsOn: e.target.checked })} />{' '}
@@ -82,10 +83,11 @@ export default function Rules({ rules, stats, onChange }) {
           </div>
         ))}
       </div>
+      )}
       <div className="rule wide">
         <b>Seus números</b>
         <small>Toque: verde entra sempre, riscado nunca entra, toque de novo para liberar.</small>
-        <Balls numbers={ALL} kind={state} onPick={toggle} />
+        <Balls numbers={numbersOf(game)} kind={state} onPick={toggle} />
       </div>
     </div>
   )

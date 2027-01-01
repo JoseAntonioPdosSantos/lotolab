@@ -1,6 +1,6 @@
 # lotolab
 
-Laboratório para brincar com estratégias da Lotofácil: análises do histórico,
+Laboratório para brincar com estratégias das loterias da Caixa: análises do histórico,
 gerador de jogos, teste de regras no passado e conferência automática.
 
 O sistema apenas registra e confere jogos. As apostas são feitas nos canais da Caixa.
@@ -55,11 +55,19 @@ Troque em **Conta** e crie as contas das outras pessoas em **Administração**.
 
 Para publicar na internet, coloque um proxy com HTTPS na frente e use `SECURE_COOKIE=true`.
 
+## Modalidades
+
+Lotofácil, Mega-Sena, Quina, Lotomania, Dupla Sena, Dia de Sorte e Timemania.
+O Mês da Sorte e o Time do Coração não são conferidos.
+
+Os preços das apostas estão em `internal/loto/game.go`; atualize quando houver reajuste.
+O histórico embutido fica em `data/`.
+
 ## Planos
 
 | Plano | Inclui |
 |---|---|
-| Grátis | até 3 jogos por concurso com as regras padrão, análises e conferência do último concurso |
+| Grátis | até 3 jogos por concurso de cada modalidade, com as regras padrão, análises e conferência do último concurso |
 | Completo | todas as regras, até 50 jogos, teste no histórico e histórico completo |
 
 A liberação é manual: depois de receber o pagamento, use **+30 dias** em **Administração**.
@@ -69,8 +77,8 @@ A liberação é manual: depois de receber o pagamento, use **+30 dias** em **Ad
 Os resultados são buscados automaticamente. Em **Administração** também é possível
 buscar na hora, enviar a planilha `.xlsx` ou digitar o sorteio.
 
-Os prêmios são estimados: 11, 12 e 13 acertos pagam R$ 7, 14 e 35; 14 e 15 usam
-o rateio do concurso.
+Os prêmios usam o rateio informado pela Caixa em cada concurso. A planilha `.xlsx`
+é aceita apenas para a Lotofácil.
 
 ## Desenvolvimento
 

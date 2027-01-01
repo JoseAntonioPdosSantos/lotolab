@@ -14,6 +14,7 @@ import (
 
 	"github.com/JoseAntonioPdosSantos/lotolab/data"
 	"github.com/JoseAntonioPdosSantos/lotolab/internal/app"
+	"github.com/JoseAntonioPdosSantos/lotolab/internal/loto"
 	"github.com/JoseAntonioPdosSantos/lotolab/web"
 )
 
@@ -34,7 +35,7 @@ func main() {
 		log.Fatal(err)
 	}
 	defer store.Close()
-	if err := store.Seed(data.Results); err != nil {
+	if err := store.Seed(data.History); err != nil {
 		log.Fatal(err)
 	}
 	ensureAdmin(store)
@@ -42,11 +43,13 @@ func main() {
 	if env("AUTO_SYNC", "true") == "true" {
 		go func() {
 			for {
-				n, err := store.Sync(context.Background())
-				if err != nil {
-					log.Printf("sincronização: %v", err)
-				} else if n > 0 {
-					log.Printf("%d concurso(s) novo(s)", n)
+				for _, g := range loto.Games {
+					n, err := store.Sync(context.Background(), g)
+					if err != nil {
+						log.Printf("sincronização de %s: %v", g.Name, err)
+					} else if n > 0 {
+						log.Printf("%s: %d concurso(s) novo(s)", g.Name, n)
+					}
 				}
 				time.Sleep(time.Hour)
 			}

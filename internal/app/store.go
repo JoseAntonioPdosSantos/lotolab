@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"net/mail"
 	"regexp"
-	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -27,13 +27,13 @@ CREATE TABLE IF NOT EXISTS users(
 CREATE TABLE IF NOT EXISTS sessions(
   token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   expires INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS draws(
-  number INTEGER PRIMARY KEY, date TEXT NOT NULL, mask INTEGER NOT NULL,
-  prize14 REAL NOT NULL DEFAULT 0, prize15 REAL NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS bets(
+CREATE TABLE IF NOT EXISTS results(
+  game TEXT NOT NULL, number INTEGER NOT NULL, date TEXT NOT NULL, data TEXT NOT NULL,
+  PRIMARY KEY(game, number));
+CREATE TABLE IF NOT EXISTS tickets(
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  contest INTEGER NOT NULL, mask INTEGER NOT NULL, created INTEGER NOT NULL,
-  UNIQUE(user_id, contest, mask));`
+  game TEXT NOT NULL, contest INTEGER NOT NULL, numbers TEXT NOT NULL, created INTEGER NOT NULL,
+  UNIQUE(user_id, game, contest, numbers));`
 
 const sessionTTL = 30 * 24 * time.Hour
 
@@ -55,7 +55,11 @@ func scanUser(row interface{ Scan(...any) error }, extra ...any) (User, error) {
 	return u, err
 }
 
-type Store struct{ db *sql.DB }
+type Store struct {
+	db    *sql.DB
+	mu    sync.Mutex
+	cache map[string][]loto.Draw
+}
 
 func Open(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
@@ -69,7 +73,7 @@ func Open(path string) (*Store, error) {
 	if err := migrate(db); err != nil {
 		return nil, err
 	}
-	return &Store{db}, nil
+	return &Store{db: db, cache: map[string][]loto.Draw{}}, nil
 }
 
 // migrate acrescenta colunas novas a um banco já existente.
@@ -94,77 +98,6 @@ func migrate(db *sql.DB) error {
 }
 
 func (s *Store) Close() error { return s.db.Close() }
-
-// Seed carrega o histórico embutido quando o banco está vazio.
-func (s *Store) Seed(csv string) error {
-	var n int
-	if err := s.db.QueryRow("SELECT count(*) FROM draws").Scan(&n); err != nil || n > 0 {
-		return err
-	}
-	draws := []loto.Draw{}
-	for i, line := range strings.Split(strings.TrimSpace(csv), "\n")[1:] {
-		f := strings.Split(strings.TrimSpace(line), ";")
-		if len(f) != 5 {
-			return fmt.Errorf("linha %d inválida no histórico", i+2)
-		}
-		d := loto.Draw{Date: f[1]}
-		d.Number, _ = strconv.Atoi(f[0])
-		d.Prize14, _ = strconv.ParseFloat(f[3], 64)
-		d.Prize15, _ = strconv.ParseFloat(f[4], 64)
-		nums := []int{}
-		for _, t := range strings.Fields(f[2]) {
-			v, _ := strconv.Atoi(t)
-			nums = append(nums, v)
-		}
-		d.Mask = loto.NewMask(nums)
-		draws = append(draws, d)
-	}
-	return s.SaveDraws(draws)
-}
-
-// SaveDraws grava ou corrige concursos.
-func (s *Store) SaveDraws(draws []loto.Draw) error {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	for _, d := range draws {
-		if d.Number < 1 || d.Mask.Count() != 15 {
-			return fmt.Errorf("concurso %d: informe 15 dezenas diferentes de 1 a 25", d.Number)
-		}
-		_, err := tx.Exec(`INSERT INTO draws(number,date,mask,prize14,prize15) VALUES(?,?,?,?,?)
-			ON CONFLICT(number) DO UPDATE SET date=excluded.date, mask=excluded.mask,
-			prize14=excluded.prize14, prize15=excluded.prize15`,
-			d.Number, d.Date, d.Mask, d.Prize14, d.Prize15)
-		if err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
-}
-
-func (s *Store) Draws() ([]loto.Draw, error) {
-	rows, err := s.db.Query("SELECT number,date,mask,prize14,prize15 FROM draws ORDER BY number")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []loto.Draw{}
-	for rows.Next() {
-		var d loto.Draw
-		if err := rows.Scan(&d.Number, &d.Date, &d.Mask, &d.Prize14, &d.Prize15); err != nil {
-			return nil, err
-		}
-		out = append(out, d)
-	}
-	return out, rows.Err()
-}
-
-func (s *Store) LastNumber() (n int, err error) {
-	err = s.db.QueryRow("SELECT coalesce(max(number),0) FROM draws").Scan(&n)
-	return
-}
 
 var errUser = errors.New("usuário de 3 a 30 caracteres e senha de 8 a 72")
 
@@ -314,26 +247,31 @@ type Bet struct {
 	Drawn   bool    `json:"drawn"`
 	Hits    int     `json:"hits"`
 	Matched []int   `json:"matched"`
+	Won     bool    `json:"won"`
 	Prize   float64 `json:"prize"`
 }
 
 // SaveBets grava os jogos; limit maior que zero restringe o total por concurso.
-func (s *Store) SaveBets(userID int64, contest int, games []loto.Mask, limit int) error {
+func (s *Store) SaveBets(userID int64, g *loto.Game, contest int, games [][]int, limit int) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	for _, g := range games {
-		_, err := tx.Exec("INSERT OR IGNORE INTO bets(user_id,contest,mask,created) VALUES(?,?,?,?)",
-			userID, contest, g, time.Now().Unix())
+	for _, nums := range games {
+		if !g.Valid(nums, g.Pick) {
+			return fmt.Errorf("cada jogo precisa de %d dezenas diferentes", g.Pick)
+		}
+		_, err := tx.Exec("INSERT OR IGNORE INTO tickets(user_id,game,contest,numbers,created) VALUES(?,?,?,?,?)",
+			userID, g.ID, contest, joinNumbers(g.Numbers(g.Set(nums))), time.Now().Unix())
 		if err != nil {
 			return err
 		}
 	}
 	if limit > 0 {
 		var n int
-		if err := tx.QueryRow("SELECT count(*) FROM bets WHERE user_id=? AND contest=?", userID, contest).Scan(&n); err != nil {
+		err := tx.QueryRow("SELECT count(*) FROM tickets WHERE user_id=? AND game=? AND contest=?", userID, g.ID, contest).Scan(&n)
+		if err != nil {
 			return err
 		}
 		if n > limit {
@@ -343,10 +281,17 @@ func (s *Store) SaveBets(userID int64, contest int, games []loto.Mask, limit int
 	return tx.Commit()
 }
 
-func (s *Store) Bets(userID int64) ([]Bet, error) {
-	rows, err := s.db.Query(`SELECT b.id,b.contest,b.mask,d.mask,d.prize14,d.prize15
-		FROM bets b LEFT JOIN draws d ON d.number=b.contest
-		WHERE b.user_id=? ORDER BY b.contest DESC, b.id`, userID)
+// Bets devolve os jogos do usuário, do concurso mais novo para o mais antigo.
+func (s *Store) Bets(userID int64, g *loto.Game) ([]Bet, error) {
+	draws, err := s.Draws(g)
+	if err != nil {
+		return nil, err
+	}
+	byNumber := make(map[int]loto.Draw, len(draws))
+	for _, d := range draws {
+		byNumber[d.Number] = d
+	}
+	rows, err := s.db.Query("SELECT id,contest,numbers FROM tickets WHERE user_id=? AND game=? ORDER BY contest DESC, id", userID, g.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -354,17 +299,20 @@ func (s *Store) Bets(userID int64) ([]Bet, error) {
 	out := []Bet{}
 	for rows.Next() {
 		var b Bet
-		var mask loto.Mask
-		var drawn sql.NullInt64
-		var p14, p15 sql.NullFloat64
-		if err := rows.Scan(&b.ID, &b.Contest, &mask, &drawn, &p14, &p15); err != nil {
+		var numbers string
+		if err := rows.Scan(&b.ID, &b.Contest, &numbers); err != nil {
 			return nil, err
 		}
-		b.Numbers, b.Matched = mask.Numbers(), []int{}
-		if drawn.Valid {
-			hit := mask & loto.Mask(drawn.Int64)
-			b.Drawn, b.Hits, b.Matched = true, hit.Count(), hit.Numbers()
-			b.Prize = loto.Prize(b.Hits, loto.Draw{Prize14: p14.Float64, Prize15: p15.Float64})
+		b.Numbers, b.Matched = splitNumbers(numbers), []int{}
+		if d, ok := byNumber[b.Contest]; ok {
+			game := g.Set(b.Numbers)
+			var matched loto.Set
+			for _, set := range d.Sets {
+				matched = matched.Or(game.And(set))
+				b.Won = b.Won || g.Pays(game.Common(set))
+			}
+			b.Drawn, b.Matched = true, g.Numbers(matched)
+			b.Hits, b.Prize = g.Score(game, d)
 		}
 		out = append(out, b)
 	}
@@ -373,8 +321,8 @@ func (s *Store) Bets(userID int64) ([]Bet, error) {
 
 // DeleteBet apaga um jogo do próprio usuário enquanto o concurso não saiu.
 func (s *Store) DeleteBet(userID, id int64) error {
-	res, err := s.db.Exec(`DELETE FROM bets WHERE id=? AND user_id=?
-		AND contest NOT IN (SELECT number FROM draws)`, id, userID)
+	res, err := s.db.Exec(`DELETE FROM tickets WHERE id=? AND user_id=? AND NOT EXISTS
+		(SELECT 1 FROM results r WHERE r.game=tickets.game AND r.number=tickets.contest)`, id, userID)
 	if err != nil {
 		return err
 	}

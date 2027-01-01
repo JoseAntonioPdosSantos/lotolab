@@ -1,19 +1,19 @@
 import { useState } from 'react'
-import { api, money, pct } from './api'
+import { api, money } from './api'
 import Rules from './Rules'
 import { Bar, Card, useAction } from './ui'
 
-export default function Backtest({ stats, rules, setRules }) {
+export default function Backtest({ game, stats, rules, setRules }) {
   const [last, setLast] = useState(500)
   const [result, setResult] = useState(null)
   const { busy, message, run } = useAction()
-  const test = () => run(async () => setResult(await api('/backtest', { method: 'POST', body: { rules, last } })))
+  const test = () => run(async () => setResult(await api('/backtest', { method: 'POST', body: { game: game.id, rules, last } })))
 
   return (
     <>
-      <Card title="Testar suas regras no passado">
+      <Card title={`Testar regras no passado: ${game.name}`}>
         <p>Em cada concurso as regras usam somente o que havia saído antes. Até 20 jogos por concurso.</p>
-        <Rules rules={rules} stats={stats} onChange={setRules} />
+        <Rules game={game} rules={rules} stats={stats} onChange={setRules} />
         <div className="row">
           Últimos <input type="number" value={last} onChange={(e) => setLast(Number(e.target.value))} /> concursos
           <button onClick={test} disabled={busy}>
@@ -24,15 +24,11 @@ export default function Backtest({ stats, rules, setRules }) {
       </Card>
       {result && (
         <Card title={`${result.contests} concursos, ${result.games} jogos`}>
-          <Bar label="Algum 11+" value={result.with11} />
-          <Bar label="Algum 12+" value={result.with12} />
-          <p>
-            {[11, 12, 13, 14, 15].map((h) => `${h} acertos: ${result.hits[h]}`).join(' · ')}
-          </p>
+          <Bar label="Com prêmio" value={result.withPrize} />
+          <p>{game.tiers.map((h) => `${h} acertos: ${result.hits[h] ?? 0}`).join(' · ')}</p>
           <p>
             Gasto {money(result.spent)} · prêmios {money(result.won)} · saldo {money(result.won - result.spent)}
           </p>
-          <small>Acertos com 11 ou mais em jogos ao acaso: {pct(10.6)} por jogo.</small>
         </Card>
       )}
     </>

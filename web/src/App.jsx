@@ -66,7 +66,7 @@ function Plan({ user, config }) {
       <div className="tiles">
         <div>
           <b>Grátis</b>
-          Até {config.freeGames} jogos por concurso, regras padrão, análises e conferência do último concurso.
+          Até {config.freeGames} jogos por concurso de cada modalidade, regras padrão, análises e conferência do último concurso.
         </div>
         <div>
           <b>Completo: {config.price} por 30 dias</b>
@@ -114,8 +114,10 @@ function Account({ onLogout }) {
 
 export default function App() {
   const [user, setUser] = useState(undefined)
-  const [stats, setStats] = useState(null)
-  const [rules, setRules] = useState(null)
+  const [games, setGames] = useState(null)
+  const [gameId, setGameId] = useState('lotofacil')
+  const [loaded, setLoaded] = useState({}) // análises por modalidade
+  const [allRules, setAllRules] = useState({})
   const [tab, setTab] = useState('Gerador')
   const [config, setConfig] = useState({})
 
@@ -124,27 +126,33 @@ export default function App() {
     api('/me').then(setUser, () => setUser(null))
   }, [])
 
-  const reload = useCallback(async () => {
-    const data = await api('/stats')
-    setStats(data)
-    setRules((r) => r ?? { ...data.defaultRules, fixed: [], excluded: [] })
+  const reload = useCallback(async (id) => {
+    const [list, data] = await Promise.all([api('/games'), api('/stats?game=' + id)])
+    setGames(list)
+    setLoaded((all) => ({ ...all, [id]: data }))
+    setAllRules((all) => (all[id] ? all : { ...all, [id]: { ...data.defaultRules, fixed: [], excluded: [] } }))
   }, [])
 
   useEffect(() => {
-    if (user) reload()
-  }, [user?.id, reload])
+    if (user) reload(gameId)
+  }, [user?.id, gameId, reload])
 
   const logout = async () => {
     await api('/logout', { method: 'POST' }).catch(() => {})
     setUser(null)
-    setStats(null)
-    setRules(null)
+    setLoaded({})
+    setAllRules({})
     setTab('Gerador')
   }
 
   if (user === undefined) return null
   if (!user) return <Login config={config} onLogin={() => api('/me').then(setUser)} />
-  if (!stats || !rules) return <main>Carregando…</main>
+  const game = games?.find((g) => g.id === gameId)
+  const stats = loaded[gameId]
+  const rules = allRules[gameId]
+  const setRules = (r) => setAllRules((all) => ({ ...all, [gameId]: r }))
+  const ready = game && stats && rules
+  const key = gameId + (game?.lastNumber ?? '')
 
   const tabs = ['Gerador', 'Meus jogos', 'Análises', 'Testar regra', 'Plano', 'Conta', ...(user.admin ? ['Administração'] : [])]
   return (
@@ -161,14 +169,30 @@ export default function App() {
         <button onClick={logout}>Sair ({user.username})</button>
       </nav>
       <main>
-        {tab === 'Gerador' && <Generator key={stats.lastNumber} user={user} config={config} stats={stats} rules={rules} setRules={setRules} />}
-        {tab === 'Meus jogos' && <Bets />}
-        {tab === 'Análises' && <Analysis stats={stats} />}
-        {tab === 'Testar regra' &&
-          (user.full ? <Backtest stats={stats} rules={rules} setRules={setRules} /> : <Plan user={user} config={config} />)}
+        {games && !['Plano', 'Conta'].includes(tab) && (
+          <div className="games">
+            {games.map((g) => (
+              <button key={g.id} className={g.id === gameId ? 'active' : ''} onClick={() => setGameId(g.id)}>
+                {g.name}
+              </button>
+            ))}
+          </div>
+        )}
+        {!ready && <p>Carregando…</p>}
+        {ready && tab === 'Gerador' && (
+          <Generator key={key} game={game} user={user} config={config} stats={stats} rules={rules} setRules={setRules} />
+        )}
+        {ready && tab === 'Meus jogos' && <Bets key={key} game={game} />}
+        {ready && tab === 'Análises' && <Analysis game={game} stats={stats} />}
+        {ready && tab === 'Testar regra' &&
+          (user.full ? (
+            <Backtest key={key} game={game} stats={stats} rules={rules} setRules={setRules} />
+          ) : (
+            <Plan user={user} config={config} />
+          ))}
         {tab === 'Plano' && <Plan user={user} config={config} />}
         {tab === 'Conta' && <Account onLogout={logout} />}
-        {tab === 'Administração' && <Admin stats={stats} reload={reload} />}
+        {ready && tab === 'Administração' && <Admin key={gameId} game={game} reload={() => reload(gameId)} />}
       </main>
     </>
   )

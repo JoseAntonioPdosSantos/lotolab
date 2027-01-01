@@ -193,6 +193,18 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 	s.startSession(w, User{ID: id, Username: strings.TrimSpace(in.Username), Email: strings.ToLower(strings.TrimSpace(in.Email))})
 }
 
+func (s *Server) history(id string) (*loto.Game, []loto.Draw, error) {
+	g, err := loto.Find(id)
+	if err != nil {
+		return nil, nil, err
+	}
+	draws, err := s.store.Draws(g)
+	if err != nil || len(draws) == 0 {
+		return nil, nil, errors.New("sem histórico para essa modalidade")
+	}
+	return g, draws, nil
+}
+
 // Handler monta as rotas da API e entrega a interface.
 func (s *Server) Handler() http.Handler {
 	m := http.NewServeMux()
@@ -223,47 +235,67 @@ func (s *Server) Handler() http.Handler {
 		return ok, s.store.SetPassword(u.ID, in.Password)
 	}))
 
-	m.HandleFunc("GET /api/stats", s.auth(false, func(http.ResponseWriter, *http.Request, User) (any, error) {
-		draws, err := s.store.Draws()
-		if err != nil || len(draws) == 0 {
-			return nil, errors.New("sem histórico")
+	m.HandleFunc("GET /api/games", s.auth(false, func(http.ResponseWriter, *http.Request, User) (any, error) {
+		type info struct {
+			*loto.Game
+			LastNumber int    `json:"lastNumber"`
+			LastDate   string `json:"lastDate"`
 		}
-		last := draws[len(draws)-1]
-		return struct {
-			loto.Stats
-			LastNumber int        `json:"lastNumber"`
-			LastDate   string     `json:"lastDate"`
-			Rules      loto.Rules `json:"defaultRules"`
-		}{loto.Analyze(draws), last.Number, last.Date, loto.DefaultRules()}, nil
+		out := []info{}
+		for _, g := range loto.Games {
+			draws, err := s.store.Draws(g)
+			if err != nil {
+				return nil, err
+			}
+			if len(draws) > 0 {
+				last := draws[len(draws)-1]
+				out = append(out, info{g, last.Number, last.Date})
+			}
+		}
+		return out, nil
 	}))
 
-	m.HandleFunc("POST /api/generate", s.auth(false, func(_ http.ResponseWriter, r *http.Request, u User) (any, error) {
-		var rules loto.Rules
-		if err := decode(r, &rules); err != nil {
-			return nil, err
-		}
-		if !u.Full { // grátis: regras padrão e poucos jogos
-			games := min(max(rules.Games, 1), freeGames)
-			rules = loto.DefaultRules()
-			rules.Games = games
-		}
-		draws, err := s.store.Draws()
+	m.HandleFunc("GET /api/stats", s.auth(false, func(_ http.ResponseWriter, r *http.Request, _ User) (any, error) {
+		g, draws, err := s.history(r.URL.Query().Get("game"))
 		if err != nil {
 			return nil, err
 		}
+		return struct {
+			loto.Stats
+			Rules loto.Rules `json:"defaultRules"`
+		}{loto.Analyze(g, draws), loto.DefaultRules(g)}, nil
+	}))
+
+	m.HandleFunc("POST /api/generate", s.auth(false, func(_ http.ResponseWriter, r *http.Request, u User) (any, error) {
+		var in struct {
+			Game  string
+			Rules loto.Rules
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		g, draws, err := s.history(in.Game)
+		if err != nil {
+			return nil, err
+		}
+		rules := in.Rules
+		if !u.Full { // grátis: regras padrão e poucos jogos
+			games := min(max(rules.Games, 1), freeGames)
+			rules = loto.DefaultRules(g)
+			rules.Games = games
+		}
 		s.heavy <- struct{}{}
 		defer func() { <-s.heavy }()
-		state := loto.StateOf(draws)
-		res, err := loto.Generate(&state, rules, rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64())))
+		state := loto.StateOf(g, draws)
+		res, err := loto.Generate(g, &state, rules, rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64())))
 		if err != nil {
 			return nil, err
 		}
 		games := [][]int{}
-		for _, g := range res.Games {
-			games = append(games, g.Numbers())
+		for _, x := range res.Games {
+			games = append(games, g.Numbers(x))
 		}
-		p11, p12, p13 := loto.Coverage(res.Games)
-		return map[string]any{"games": games, "conflicts": res.Conflicts, "p11": p11, "p12": p12, "p13": p13}, nil
+		return map[string]any{"games": games, "conflicts": res.Conflicts, "chances": loto.Coverage(g, res.Games, 200_000)}, nil
 	}))
 
 	m.HandleFunc("POST /api/backtest", s.auth(false, func(_ http.ResponseWriter, r *http.Request, u User) (any, error) {
@@ -271,6 +303,7 @@ func (s *Server) Handler() http.Handler {
 			return nil, errors.New("o teste no histórico faz parte do plano completo")
 		}
 		var in struct {
+			Game  string
 			Rules loto.Rules
 			Last  int
 		}
@@ -280,17 +313,21 @@ func (s *Server) Handler() http.Handler {
 		if in.Last < 1 || in.Last > 5000 || in.Rules.Games > 20 {
 			return nil, errors.New("teste até 5000 concursos com até 20 jogos")
 		}
-		draws, err := s.store.Draws()
+		g, draws, err := s.history(in.Game)
 		if err != nil {
 			return nil, err
 		}
 		s.heavy <- struct{}{}
 		defer func() { <-s.heavy }()
-		return loto.RunBacktest(draws, in.Rules, in.Last)
+		return loto.RunBacktest(g, draws, in.Rules, in.Last)
 	}))
 
-	m.HandleFunc("GET /api/bets", s.auth(false, func(_ http.ResponseWriter, _ *http.Request, u User) (any, error) {
-		bets, err := s.store.Bets(u.ID)
+	m.HandleFunc("GET /api/bets", s.auth(false, func(_ http.ResponseWriter, r *http.Request, u User) (any, error) {
+		g, err := loto.Find(r.URL.Query().Get("game"))
+		if err != nil {
+			return nil, err
+		}
+		bets, err := s.store.Bets(u.ID, g)
 		if err != nil || u.Full {
 			return bets, err
 		}
@@ -308,13 +345,18 @@ func (s *Server) Handler() http.Handler {
 	}))
 	m.HandleFunc("POST /api/bets", s.auth(false, func(_ http.ResponseWriter, r *http.Request, u User) (any, error) {
 		var in struct {
+			Game    string
 			Contest int
 			Games   [][]int
 		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		last, err := s.store.LastNumber()
+		g, err := loto.Find(in.Game)
+		if err != nil {
+			return nil, err
+		}
+		last, err := s.store.LastNumber(g)
 		if err != nil {
 			return nil, err
 		}
@@ -324,21 +366,13 @@ func (s *Server) Handler() http.Handler {
 		if len(in.Games) < 1 || len(in.Games) > loto.MaxGames {
 			return nil, errors.New("envie de 1 a 50 jogos")
 		}
-		masks := []loto.Mask{}
-		for _, g := range in.Games {
-			mask := loto.NewMask(g)
-			if len(g) != 15 || mask.Count() != 15 {
-				return nil, errors.New("cada jogo precisa de 15 dezenas diferentes")
-			}
-			masks = append(masks, mask)
-		}
 		limit := 0
 		if !u.Full {
 			if limit = freeGames; in.Contest != last+1 {
 				return nil, errors.New("no plano grátis, salve apenas para o próximo concurso")
 			}
 		}
-		return ok, s.store.SaveBets(u.ID, in.Contest, masks, limit)
+		return ok, s.store.SaveBets(u.ID, g, in.Contest, in.Games, limit)
 	}))
 	m.HandleFunc("DELETE /api/bets/{id}", s.auth(false, func(_ http.ResponseWriter, r *http.Request, u User) (any, error) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -391,32 +425,36 @@ func (s *Server) Handler() http.Handler {
 
 	m.HandleFunc("POST /api/draws", s.auth(true, func(_ http.ResponseWriter, r *http.Request, _ User) (any, error) {
 		var in struct {
-			Number  int
-			Date    string
-			Numbers []int
-			Prize14 float64
-			Prize15 float64
+			Game   string
+			Number int
+			Date   string
+			Sets   [][]int
+			Prizes []map[int]float64
 		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		last, err := s.store.LastNumber()
+		g, err := loto.Find(in.Game)
+		if err != nil {
+			return nil, err
+		}
+		last, err := s.store.LastNumber(g)
 		if err != nil {
 			return nil, err
 		}
 		if in.Number > last+1 {
 			return nil, errors.New("há concursos faltando antes desse")
 		}
-		if len(in.Numbers) != 15 {
-			return nil, errors.New("informe 15 dezenas")
-		}
-		return ok, s.store.SaveDraws([]loto.Draw{{Number: in.Number, Date: in.Date,
-			Mask: loto.NewMask(in.Numbers), Prize14: in.Prize14, Prize15: in.Prize15}})
+		return ok, s.store.SaveResults(g, []Result{{in.Number, in.Date, record{in.Sets, in.Prizes}}})
 	}))
 	m.HandleFunc("POST /api/draws/sync", s.auth(true, func(_ http.ResponseWriter, r *http.Request, _ User) (any, error) {
-		n, err := s.store.Sync(r.Context())
+		g, err := loto.Find(r.URL.Query().Get("game"))
 		if err != nil {
-			log.Printf("sincronização: %v", err)
+			return nil, err
+		}
+		n, err := s.store.Sync(r.Context(), g)
+		if err != nil {
+			log.Printf("sincronização de %s: %v", g.ID, err)
 			return nil, errors.New("não consegui buscar na Caixa; tente depois ou digite o resultado")
 		}
 		return map[string]int{"added": n}, nil
@@ -426,11 +464,11 @@ func (s *Server) Handler() http.Handler {
 		if err != nil {
 			return nil, errors.New("arquivo grande demais (máximo 10 MB)")
 		}
-		draws, err := ParseXLSX(data)
+		results, err := ParseXLSX(data)
 		if err != nil {
 			return nil, err
 		}
-		return map[string]int{"imported": len(draws)}, s.store.SaveDraws(draws)
+		return map[string]int{"imported": len(results)}, s.store.SaveResults(loto.Games[0], results)
 	}))
 
 	m.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { fail(w, http.StatusNotFound, "rota inexistente") })

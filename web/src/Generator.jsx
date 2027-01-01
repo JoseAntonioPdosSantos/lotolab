@@ -3,17 +3,19 @@ import { api, money, pad, pct } from './api'
 import Rules from './Rules'
 import { Balls, Card, useAction } from './ui'
 
-export default function Generator({ user, config, stats, rules, setRules }) {
+const chance = (v) => (v > 0 && v < 0.1 ? 'menos de 0,1%' : pct(v))
+
+export default function Generator({ game, user, config, stats, rules, setRules }) {
   const [result, setResult] = useState(null)
-  const [contest, setContest] = useState(stats.lastNumber + 1)
+  const [contest, setContest] = useState(game.lastNumber + 1)
   const { busy, message, run } = useAction()
 
   const games = user.full ? rules.games : Math.min(rules.games, config.freeGames)
   const generate = () =>
-    run(async () => setResult(await api('/generate', { method: 'POST', body: { ...rules, games } })))
+    run(async () => setResult(await api('/generate', { method: 'POST', body: { game: game.id, rules: { ...rules, games } } })))
   const save = () =>
     run(
-      () => api('/bets', { method: 'POST', body: { contest, games: result.games } }),
+      () => api('/bets', { method: 'POST', body: { game: game.id, contest, games: result.games } }),
       `Jogos salvos no concurso ${contest}. A conferência aparece em "Meus jogos".`,
     )
   const copy = () =>
@@ -24,9 +26,9 @@ export default function Generator({ user, config, stats, rules, setRules }) {
 
   return (
     <>
-      <Card title={`Gerador para o concurso ${stats.lastNumber + 1}`}>
+      <Card title={`${game.name}: concurso ${game.lastNumber + 1}`}>
         {user.full ? (
-          <Rules rules={rules} stats={stats} onChange={setRules} />
+          <Rules game={game} rules={rules} stats={stats} onChange={setRules} />
         ) : (
           <div className="row">
             Quantos jogos
@@ -45,7 +47,7 @@ export default function Generator({ user, config, stats, rules, setRules }) {
         <button onClick={generate} disabled={busy}>
           🎲 Gerar jogos
         </button>{' '}
-        <small>{money(games * 3.5)} por concurso</small>
+        <small>{money(games * game.price)} por concurso</small>
         {message && <p className="message">{message}</p>}
       </Card>
       {result && (
@@ -54,11 +56,16 @@ export default function Generator({ user, config, stats, rules, setRules }) {
             <p className="message">Não deu para cumprir tudo. Regras em conflito: {result.conflicts.join(', ')}.</p>
           )}
           <p>
-            Chance de pelo menos um fazer 11 ou mais: <strong className="big">{pct(result.p11)}</strong>
+            Chance de pelo menos um jogo {result.chances[0].label}:{' '}
+            <strong className="big">{chance(result.chances[0].pct)}</strong>
             <br />
             <small>
-              12 ou mais: {pct(result.p12)} · 13 ou mais: {pct(result.p13)}
+              {result.chances
+                .slice(1)
+                .map((c) => `${c.label}: ${chance(c.pct)}`)
+                .join(' · ')}
             </small>
+            {game.note && <small> {game.note}</small>}
           </p>
           {result.games.map((g, i) => (
             <div className="game" key={g.join()}>

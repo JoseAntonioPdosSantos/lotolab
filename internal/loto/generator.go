@@ -2,6 +2,7 @@ package loto
 
 import (
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"sort"
@@ -33,30 +34,72 @@ type Rules struct {
 
 const MaxGames = 50
 
-func DefaultRules() Rules {
-	return Rules{
-		Games: 10, CycleTop: "mix", RepeatTop: "mix",
-		Returning: Range{true, 3, 4}, Previous: Range{true, 8, 10},
-		Odd: Range{true, 6, 9}, Sum: Range{true, 175, 215},
-		MaxCommon: 9, Groups: [5]int{3, 3, 3, 3, 3},
+// DefaultRules sugere os critérios de cada modalidade.
+func DefaultRules(g *Game) Rules {
+	r := Rules{Games: 10, CycleTop: "mix", RepeatTop: "mix", Groups: [5]int{3, 3, 3, 3, 3}}
+	if g.ID == "lotofacil" {
+		r.Returning = Range{true, 3, 4}
+		r.Previous = Range{true, 8, 10}
+		r.Odd = Range{true, 6, 9}
+		r.Sum = Range{true, 175, 215}
+		r.MaxCommon = 9
+		return r
 	}
+	// Faixas onde caem cerca de 80% dos jogos feitos ao acaso.
+	rng := rand.New(rand.NewPCG(1, 2))
+	var previous, odds, sums []int
+	last := randomSet(rng, g.N, g.Drawn)
+	for range 4000 {
+		var o, t, c int
+		for _, i := range randomSet(rng, g.N, g.Pick).Indexes() {
+			n := i + g.Min
+			o += n % 2
+			t += n
+			if last.Has(i) {
+				c++
+			}
+		}
+		previous, odds, sums = append(previous, c), append(odds, o), append(sums, t)
+	}
+	band := func(v []int) Range {
+		sort.Ints(v)
+		return Range{true, v[len(v)/10], v[len(v)*9/10]}
+	}
+	r.Previous, r.Odd, r.Sum = band(previous), band(odds), band(sums)
+	r.Returning = Range{false, 0, 1}
+	r.MaxCommon = (g.Pick*g.Pick+g.N-1)/g.N + 1
+	return r
+}
+
+func randomSet(rng *rand.Rand, n, k int) Set {
+	var pool [100]int
+	for i := range n {
+		pool[i] = i
+	}
+	var s Set
+	for i := range k {
+		j := i + rng.IntN(n-i)
+		pool[i], pool[j] = pool[j], pool[i]
+		s.Add(pool[i])
+	}
+	return s
 }
 
 type rule struct {
 	name     string
-	set      Mask
+	set      Set
 	sum      bool
 	min, max int
 }
 
-func (r rule) miss(g Mask) int {
+func (r rule) miss(g Set, base int) int {
 	var v int
 	if r.sum {
-		for m := g; m != 0; m &= m - 1 {
-			v += trailing(m) + 1
+		for _, i := range g.Indexes() {
+			v += i + base
 		}
 	} else {
-		v = (g & r.set).Count()
+		v = g.Common(r.set)
 	}
 	d := max(r.min-v, v-r.max, 0)
 	if r.sum {
@@ -66,17 +109,9 @@ func (r rule) miss(g Mask) int {
 }
 
 type Result struct {
-	Games     []Mask
+	Games     []Set
 	Conflicts []string // regras que não couberam em algum jogo
 }
-
-var odd = func() Mask {
-	var m Mask
-	for n := 1; n <= 25; n += 2 {
-		m |= 1 << (n - 1)
-	}
-	return m
-}()
 
 // plan distribui, entre os jogos, quantas dezenas do topo cada um leva.
 func plan(mode string, hist []int, games int, rng *rand.Rand) ([]int, error) {
@@ -117,15 +152,39 @@ func plan(mode string, hist []int, games int, rng *rand.Rand) ([]int, error) {
 	return out, nil
 }
 
-// Generate cria os jogos buscando, por trocas de dezenas, os que cumprem as regras.
-func Generate(s *State, r Rules, rng *rand.Rand) (Result, error) {
+// Generate cria os jogos. Como cada jogo depende dos anteriores, quando alguma
+// regra não cabe ele recomeça algumas vezes antes de avisar do conflito.
+func Generate(g *Game, s *State, r Rules, rng *rand.Rand) (res Result, err error) {
+	for try := range 6 {
+		next, err := attempt(g, s, r, rng)
+		if err != nil {
+			return next, err
+		}
+		if try == 0 || len(next.Conflicts) < len(res.Conflicts) {
+			res = next
+		}
+		if len(res.Conflicts) == 0 {
+			break
+		}
+	}
+	return res, nil
+}
+
+// attempt busca, por trocas de dezenas, jogos que cumpram as regras.
+func attempt(g *Game, s *State, r Rules, rng *rand.Rand) (Result, error) {
 	var res Result
 	if r.Games < 1 || r.Games > MaxGames {
 		return res, errors.New("quantidade de jogos deve ser de 1 a 50")
 	}
-	fixed, excluded := NewMask(r.Fixed), NewMask(r.Excluded)
-	if fixed.Count() > 15 || excluded.Count() > 10 || fixed&excluded != 0 {
-		return res, errors.New("marque no máximo 15 dezenas fixas e 10 excluídas, sem repetir")
+	fixed, excluded := g.Set(r.Fixed), g.Set(r.Excluded)
+	if fixed.Count() > g.Pick || excluded.Count() > g.N-g.Pick || fixed.Common(excluded) != 0 {
+		return res, fmt.Errorf("marque no máximo %d dezenas fixas e %d excluídas, sem repetir", g.Pick, g.N-g.Pick)
+	}
+	var odd Set
+	for i := range g.N {
+		if (i+g.Min)%2 == 1 {
+			odd.Add(i)
+		}
 	}
 
 	var cyclePlan, repeatPlan []int
@@ -143,7 +202,7 @@ func Generate(s *State, r Rules, rng *rand.Rand) (Result, error) {
 	}
 
 	base := []rule{}
-	add := func(name string, set Mask, x Range) {
+	add := func(name string, set Set, x Range) {
 		if x.On {
 			base = append(base, rule{name: name, set: set, min: x.Min, max: x.Max})
 		}
@@ -158,9 +217,9 @@ func Generate(s *State, r Rules, rng *rand.Rand) (Result, error) {
 	}
 	if r.GroupsOn {
 		names := [5]string{"3+ seguidos", "2 seguidos", "1 seguido", "fora há 1", "fora há 2+"}
-		for i, g := range s.Groups() {
-			q := min(r.Groups[i], g.Count())
-			add("grupo "+names[i], g, Range{true, q, q})
+		for i, set := range s.Groups() {
+			q := min(r.Groups[i], set.Count())
+			add("grupo "+names[i], set, Range{true, q, q})
 		}
 	}
 
@@ -178,12 +237,12 @@ func Generate(s *State, r Rules, rng *rand.Rand) (Result, error) {
 				rules = append(rules, rule{name: "diferença entre jogos", set: h, max: r.MaxCommon})
 			}
 		}
-		game, ok := search(rules, fixed, excluded, res.Games, rng)
+		game, ok := search(g, rules, fixed, excluded, res.Games, rng)
 		if !ok {
 			break
 		}
 		for _, x := range rules {
-			if x.miss(game) > 0 {
+			if x.miss(game, g.Min) > 0 {
 				conflicts[x.name] = true
 			}
 		}
@@ -196,57 +255,52 @@ func Generate(s *State, r Rules, rng *rand.Rand) (Result, error) {
 	return res, nil
 }
 
-func search(rules []rule, fixed, excluded Mask, done []Mask, rng *rand.Rand) (Mask, bool) {
-	penalty := func(g Mask) (p int) {
+func search(g *Game, rules []rule, fixed, excluded Set, done []Set, rng *rand.Rand) (Set, bool) {
+	penalty := func(x Set) (p int) {
 		for _, r := range rules {
-			p += r.miss(g)
+			p += r.miss(x, g.Min)
 		}
 		return
 	}
-	free := All &^ fixed &^ excluded
-	pool := free.Numbers()
-	need := 15 - fixed.Count()
+	pool := g.All().Minus(fixed).Minus(excluded).Indexes()
+	need := g.Pick - fixed.Count()
 
-	var best Mask
+	var best Set
 	score, found := int(^uint(0)>>1), 0
 	for try := 0; try < 60 && found < 8; try++ {
 		rng.Shuffle(len(pool), func(a, b int) { pool[a], pool[b] = pool[b], pool[a] })
-		g := fixed | NewMask(pool[:need])
-		p := penalty(g)
-		for i := 0; i < 300 && p > 0; i++ {
-			in, out := g&free, free&^g
-			if in == 0 || out == 0 {
-				break
-			}
-			next := g&^pick(in, rng) | pick(out, rng)
+		x := fixed
+		for _, i := range pool[:need] {
+			x.Add(i)
+		}
+		// pool[:need] está no jogo e pool[need:] está fora.
+		p := penalty(x)
+		for i := 0; i < 900 && p > 0 && need > 0 && need < len(pool); i++ {
+			a, b := rng.IntN(need), need+rng.IntN(len(pool)-need)
+			next := x
+			next.Remove(pool[a])
+			next.Add(pool[b])
 			if np := penalty(next); np <= p {
-				g, p = next, np
+				x, p = next, np
+				pool[a], pool[b] = pool[b], pool[a]
 			}
 		}
-		if slices.Contains(done, g) {
+		if slices.Contains(done, x) {
 			continue
 		}
 		similar := 0
 		for _, h := range done {
-			c := (g & h).Count()
+			c := x.Common(h)
 			similar += c * c
 		}
 		if v := p*10_000_000 + similar; v < score {
-			best, score = g, v
+			best, score = x, v
 		}
 		if p == 0 {
 			found++
-		} else if try > 20 && found == 0 {
+		} else if try > 40 && found == 0 && score >= 20_000_000 {
 			break
 		}
 	}
-	return best, best != 0
-}
-
-// pick sorteia um bit ligado.
-func pick(m Mask, rng *rand.Rand) Mask {
-	for range rng.IntN(m.Count()) {
-		m &= m - 1
-	}
-	return m & -m
+	return best, !best.Empty()
 }

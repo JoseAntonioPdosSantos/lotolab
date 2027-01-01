@@ -6,14 +6,14 @@ const share = (list) => {
   return list.map((v) => (total ? (100 * v) / total : 0))
 }
 
-export default function Analysis({ stats }) {
+export default function Analysis({ game, stats }) {
   const cycle = stats.cycleTop.length
   return (
     <>
-      <Card title={`Último concurso: ${stats.lastNumber} (${stats.lastDate})`}>
+      <Card title={`${game.name}, último concurso: ${game.lastNumber} (${game.lastDate})`}>
         <Balls numbers={stats.last} />
       </Card>
-      <Card title="Quantos repetem do concurso anterior">
+      <Card title="Quantos repetem do sorteio anterior">
         {share(stats.repeats).map(
           (v, i) => stats.repeats[i] > 0 && <Bar key={i} label={`${i} repetidos`} value={v} />,
         )}
@@ -43,7 +43,7 @@ export default function Analysis({ stats }) {
         <p>Vinham repetindo e falharam no último concurso:</p>
         <Balls numbers={stats.returning} />
       </Card>
-      <Card title="As 25 dezenas">
+      <Card title={`As ${game.n} dezenas`}>
         <div className="scroll">
           <table>
             <thead>
@@ -63,7 +63,7 @@ export default function Analysis({ stats }) {
                     <b>{pad(n.number)}</b>
                   </td>
                   <td>{n.total}</td>
-                  <td>{pct((100 * n.total) / stats.contests)}</td>
+                  <td>{pct((100 * n.total) / stats.sorteios)}</td>
                   <td>{n.streak ? `${n.streak} seguidos` : `${n.absence} fora`}</td>
                   <td>{n.maxStreak}</td>
                   <td>{n.maxAbsence}</td>

@@ -2,15 +2,16 @@ import { useState } from 'react'
 import { pad, pct } from './api'
 
 export function Balls({ numbers, kind = () => '', onPick }) {
+  const size = numbers.length > 30 ? 'balls small' : 'balls'
   const Tag = onPick ? 'button' : 'span'
   return (
-    <div className="balls">
+    <div className={size}>
       {numbers.map((n, i) => (
         <Tag
           key={n}
           type={onPick ? 'button' : undefined}
           className={'ball ' + kind(n)}
-          style={{ animationDelay: `${i * 30}ms` }}
+          style={{ animationDelay: `${Math.min(i * 30, 900)}ms` }}
           onClick={onPick ? () => onPick(n) : undefined}
         >
           {pad(n)}
@@ -20,7 +21,7 @@ export function Balls({ numbers, kind = () => '', onPick }) {
   )
 }
 
-export const ALL = Array.from({ length: 25 }, (_, i) => i + 1)
+export const numbersOf = (game) => Array.from({ length: game.n }, (_, i) => game.min + i)
 
 export function Card({ title, children }) {
   return (

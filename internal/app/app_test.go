@@ -2,6 +2,7 @@ package app
 
 import (
 	"database/sql"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -21,7 +22,7 @@ func TestBetIsCheckedWhenResultArrives(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if err := store.Seed(data.Results); err != nil {
+	if err := store.Seed(data.History); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.CreateUser("maria", "senha-segura", false); err != nil {
@@ -53,19 +54,20 @@ func TestBetIsCheckedWhenResultArrives(t *testing.T) {
 	if code := call("GET", "/api/users", ""); code != 403 {
 		t.Fatalf("usuário comum acessou a administração: %d", code)
 	}
-	last, _ := store.LastNumber()
+	lf := loto.Games[0]
+	last, _ := store.LastNumber(lf)
 	game := `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]`
 	if code := call("POST", "/api/bets", `{"contest":1,"games":[`+game+`]}`); code != 400 {
 		t.Fatalf("aceitou concurso já sorteado: %d", code)
 	}
 	user, _ := store.Authenticate("maria", "senha-segura")
-	if err := store.SaveBets(user.ID, last+1, []loto.Mask{1<<15 - 1}, 0); err != nil {
+	if err := store.SaveBets(user.ID, lf, last+1, [][]int{first(1)}, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SaveDraws([]loto.Draw{{Number: last + 1, Mask: 1<<15 - 1, Prize15: 100}}); err != nil {
+	if err := store.SaveResults(lf, []Result{{last + 1, "", record{[][]int{first(1)}, []map[int]float64{{15: 100}}}}}); err != nil {
 		t.Fatal(err)
 	}
-	bets, err := store.Bets(user.ID)
+	bets, err := store.Bets(user.ID, lf)
 	if err != nil || len(bets) != 1 || bets[0].Hits != 15 || bets[0].Prize != 100 {
 		t.Fatalf("conferência: %+v %v", bets, err)
 	}
@@ -92,7 +94,7 @@ func TestSignupAndPlans(t *testing.T) {
 	if users, err := store.Users(); err != nil || len(users) != 1 || !users[0].Full {
 		t.Fatalf("migração: %+v %v", users, err)
 	}
-	if err := store.Seed(data.Results); err != nil {
+	if err := store.Seed(data.History); err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(NewServer(store, fstest.MapFS{}, Options{Signup: true}).Handler())
@@ -120,15 +122,18 @@ func TestSignupAndPlans(t *testing.T) {
 	if !valid || user.Full || user.Admin {
 		t.Fatalf("conta nova: %+v %v", user, valid)
 	}
-	if _, body := call("POST", "/api/generate", `{"games":20}`); strings.Count(body, "[") != 1+freeGames {
+	var generated struct{ Games [][]int }
+	_, body := call("POST", "/api/generate", `{"rules":{"games":20}}`)
+	if err := json.Unmarshal([]byte(body), &generated); err != nil || len(generated.Games) != freeGames {
 		t.Fatalf("grátis gerou além do limite: %s", body)
 	}
 	if code, _ := call("POST", "/api/backtest", `{"last":10}`); code != 400 {
 		t.Fatalf("grátis usou o teste: %d", code)
 	}
-	last, _ := store.LastNumber()
-	four := []loto.Mask{1<<15 - 1, (1<<15 - 1) << 1, (1<<15 - 1) << 2, (1<<15 - 1) << 3}
-	if store.SaveBets(user.ID, last+1, four, freeGames) == nil {
+	lf := loto.Games[0]
+	last, _ := store.LastNumber(lf)
+	four := [][]int{first(1), first(2), first(3), first(4)}
+	if store.SaveBets(user.ID, lf, last+1, four, freeGames) == nil {
 		t.Fatal("passou do limite de jogos")
 	}
 	if err := store.AddDays(user.ID, 30); err != nil {
@@ -142,5 +147,48 @@ func TestSignupAndPlans(t *testing.T) {
 	}
 	if code, _ := call("GET", "/api/me", ""); code != 401 {
 		t.Fatalf("sessão de conta apagada: %d", code)
+	}
+}
+
+// first devolve 15 dezenas seguidas a partir de n.
+func first(n int) []int {
+	out := make([]int, 15)
+	for i := range out {
+		out[i] = n + i
+	}
+	return out
+}
+
+func TestOtherGamesAndLegacyMigration(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.CreateUser("antigo", "senha-segura", true); err != nil {
+		t.Fatal(err)
+	}
+	// tabelas como a versão anterior criava
+	_, err = store.db.Exec(`CREATE TABLE draws(number INTEGER PRIMARY KEY, date TEXT, mask INTEGER, prize14 REAL, prize15 REAL);
+		CREATE TABLE bets(id INTEGER PRIMARY KEY, user_id INTEGER, contest INTEGER, mask INTEGER, created INTEGER);
+		INSERT INTO draws VALUES(99999,'x',32767,1,2); INSERT INTO bets VALUES(1,1,99999,32767,0)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Seed(data.History); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Seed(data.History); err != nil { // repetir não pode duplicar
+		t.Fatal(err)
+	}
+	bets, err := store.Bets(1, loto.Games[0])
+	if err != nil || len(bets) != 1 || bets[0].Hits != 15 || bets[0].Prize != 2 {
+		t.Fatalf("migração: %+v %v", bets, err)
+	}
+	for _, g := range loto.Games {
+		draws, err := store.Draws(g)
+		if err != nil || len(draws) < 1000 {
+			t.Fatalf("%s: %d concursos %v", g.ID, len(draws), err)
+		}
 	}
 }

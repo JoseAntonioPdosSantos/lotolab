@@ -8,8 +8,6 @@ import (
 	"io"
 	"strconv"
 	"strings"
-
-	"github.com/JoseAntonioPdosSantos/lotolab/internal/loto"
 )
 
 const maxXML = 64 << 20
@@ -61,8 +59,8 @@ func money(t string) float64 {
 	return v
 }
 
-// ParseXLSX lê a planilha de resultados no formato baixado do site da Caixa.
-func ParseXLSX(data []byte) ([]loto.Draw, error) {
+// ParseXLSX lê a planilha de resultados da Lotofácil no formato baixado do site da Caixa.
+func ParseXLSX(data []byte) ([]Result, error) {
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, errors.New("arquivo .xlsx inválido")
@@ -73,7 +71,7 @@ func ParseXLSX(data []byte) ([]loto.Draw, error) {
 	if err := readXML(z, "xl/worksheets/sheet1.xml", &sh); err != nil {
 		return nil, errors.New("não encontrei a primeira aba da planilha")
 	}
-	out := []loto.Draw{}
+	out := []Result{}
 	for _, row := range sh.Rows {
 		cells := map[int]string{}
 		for i, c := range row.Cells {
@@ -97,8 +95,8 @@ func ParseXLSX(data []byte) ([]loto.Draw, error) {
 			n, _ := strconv.Atoi(cells[i])
 			nums = append(nums, n)
 		}
-		out = append(out, loto.Draw{Number: number, Date: cells[1], Mask: loto.NewMask(nums),
-			Prize15: money(cells[19]), Prize14: money(cells[21])})
+		out = append(out, Result{Number: number, Date: cells[1], record: record{Sets: [][]int{nums},
+			Prizes: []map[int]float64{{15: money(cells[19]), 14: money(cells[21])}}}})
 	}
 	if len(out) == 0 {
 		return nil, errors.New("nenhum concurso encontrado na planilha")

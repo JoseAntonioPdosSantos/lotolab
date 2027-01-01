@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react'
 import { api, money } from './api'
 import { Balls, Card, useAction } from './ui'
 
-export default function Bets() {
+export default function Bets({ game }) {
   const [bets, setBets] = useState([])
   const { message, run } = useAction()
-  const load = () => run(async () => setBets(await api('/bets')))
+  const load = () => run(async () => setBets(await api('/bets?game=' + game.id)))
   useEffect(() => {
     load()
   }, [])
@@ -13,23 +13,23 @@ export default function Bets() {
   const remove = (id) =>
     run(async () => {
       await api('/bets/' + id, { method: 'DELETE' })
-      setBets(await api('/bets'))
+      setBets(await api('/bets?game=' + game.id))
     })
 
   const drawn = bets.filter((b) => b.drawn)
-  const spent = drawn.length * 3.5
+  const spent = drawn.length * game.price
   const won = drawn.reduce((t, b) => t + b.prize, 0)
   const contests = [...new Set(bets.map((b) => b.contest))]
 
   return (
     <>
-      <Card title="Seu painel">
+      <Card title={`Seu painel: ${game.name}`}>
         <div className="tiles">
           <div>
             <b>{drawn.length}</b>jogos conferidos
           </div>
           <div>
-            <b>{drawn.filter((b) => b.hits >= 11).length}</b>com 11 ou mais
+            <b>{drawn.filter((b) => b.won).length}</b>jogos premiados
           </div>
           <div>
             <b>{drawn.reduce((m, b) => Math.max(m, b.hits), 0)}</b>melhor resultado
@@ -44,7 +44,9 @@ export default function Bets() {
             <b>{money(won - spent)}</b>saldo
           </div>
         </div>
-        <small>Valores estimados: R$ 3,50 por jogo; 11, 12 e 13 acertos pagam R$ 7, 14 e 35.</small>
+        <small>
+          Valores estimados: {money(game.price)} por jogo e prêmios informados pela Caixa em cada concurso. {game.note}
+        </small>
         {message && <p className="message">{message}</p>}
       </Card>
       {bets.length === 0 && <Card>Você ainda não salvou jogos.</Card>}
@@ -56,7 +58,7 @@ export default function Bets() {
               <div className="game" key={b.id}>
                 {b.drawn ? (
                   <b>
-                    {b.hits} acertos {b.hits >= 11 && '🎉 ' + money(b.prize)}
+                    {b.hits} acertos {b.won && '🎉 ' + money(b.prize)}
                   </b>
                 ) : (
                   <span className="row">

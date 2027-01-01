@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
-import { ALL, Balls, Card, useAction } from './ui'
+import { Balls, Card, numbersOf, useAction } from './ui'
 
-export default function Admin({ stats, reload }) {
-  const [numbers, setNumbers] = useState([])
-  const [number, setNumber] = useState(stats.lastNumber + 1)
+export default function Admin({ game, reload }) {
+  const empty = () => Array.from({ length: game.sets }, () => [])
+  const [sets, setSets] = useState(empty)
+  const [number, setNumber] = useState(game.lastNumber + 1)
   const [date, setDate] = useState('')
-  const [prizes, setPrizes] = useState({ prize14: 0, prize15: 0 })
+  const [prizes, setPrizes] = useState(() => Array.from({ length: game.sets }, () => ({})))
   const [users, setUsers] = useState([])
   const draws = useAction()
   const accounts = useAction()
@@ -15,12 +16,19 @@ export default function Admin({ stats, reload }) {
     accounts.run(async () => setUsers(await api('/users')))
   }, [])
 
-  const pick = (n) =>
-    setNumbers((s) => (s.includes(n) ? s.filter((x) => x !== n) : s.length < 15 ? [...s, n] : s))
+  const pick = (i, n) =>
+    setSets((all) =>
+      all.map((s, j) =>
+        j !== i ? s : s.includes(n) ? s.filter((x) => x !== n) : s.length < game.drawn ? [...s, n] : s,
+      ),
+    )
+  const complete = sets.every((s) => s.length === game.drawn)
+  const setPrize = (i, tier, value) =>
+    setPrizes((all) => all.map((p, j) => (j === i ? { ...p, [tier]: Number(value) } : p)))
 
   const sync = () =>
     draws.run(async () => {
-      const { added } = await api('/draws/sync', { method: 'POST' })
+      const { added } = await api('/draws/sync?game=' + game.id, { method: 'POST' })
       await reload()
       if (!added) throw new Error('Nenhum concurso novo.')
     }, 'Resultados atualizados.')
@@ -30,9 +38,9 @@ export default function Admin({ stats, reload }) {
       const [y, m, d] = date.split('-')
       await api('/draws', {
         method: 'POST',
-        body: { number, date: date ? `${d}/${m}/${y}` : '', numbers, ...prizes },
+        body: { game: game.id, number, date: date ? `${d}/${m}/${y}` : '', sets, prizes },
       })
-      setNumbers([])
+      setSets(empty())
       setNumber(number + 1)
       await reload()
     }, 'Resultado gravado. Os jogos salvos já foram conferidos.')
@@ -79,32 +87,40 @@ export default function Admin({ stats, reload }) {
 
   return (
     <>
-      <Card title="Atualizar resultados">
+      <Card title={`Atualizar resultados: ${game.name}`}>
         <div className="row">
           <button onClick={sync} disabled={draws.busy}>
             Buscar na Caixa
           </button>
-          <label>
-            ou enviar a planilha <input type="file" accept=".xlsx" onChange={upload} />
-          </label>
+          {game.id === 'lotofacil' && (
+            <label>
+              ou enviar a planilha <input type="file" accept=".xlsx" onChange={upload} />
+            </label>
+          )}
         </div>
         <h3>Ou digite o resultado</h3>
-        <Balls numbers={ALL} kind={(n) => (numbers.includes(n) ? 'fixed' : '')} onPick={pick} />
+        {sets.map((s, i) => (
+          <div key={i}>
+            <b>
+              {game.sets > 1 && `${i + 1}º sorteio: `}
+              {s.length}/{game.drawn} dezenas
+            </b>
+            <Balls numbers={numbersOf(game)} kind={(n) => (s.includes(n) ? 'fixed' : '')} onPick={(n) => pick(i, n)} />
+            <div className="row">
+              {game.tiers.map((t) => (
+                <label key={t}>
+                  Prêmio {t}{' '}
+                  <input type="number" min="0" value={prizes[i][t] ?? ''} onChange={(e) => setPrize(i, t, e.target.value)} />
+                </label>
+              ))}
+            </div>
+          </div>
+        ))}
         <div className="row">
           Concurso <input type="number" value={number} onChange={(e) => setNumber(Number(e.target.value))} />
           Data <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-          {['14', '15'].map((k) => (
-            <span key={k}>
-              Prêmio {k}{' '}
-              <input
-                type="number"
-                value={prizes['prize' + k]}
-                onChange={(e) => setPrizes({ ...prizes, ['prize' + k]: Number(e.target.value) })}
-              />
-            </span>
-          ))}
-          <button onClick={save} disabled={numbers.length !== 15 || draws.busy}>
-            Gravar ({numbers.length}/15)
+          <button onClick={save} disabled={!complete || draws.busy}>
+            Gravar
           </button>
         </div>
         {draws.message && <p className="message">{draws.message}</p>}

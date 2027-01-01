@@ -6,82 +6,100 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/JoseAntonioPdosSantos/lotolab/internal/loto"
 )
 
-const caixaURL = "https://servicebus2.caixa.gov.br/portaldeloterias/api/lotofacil"
+const caixaURL = "https://servicebus2.caixa.gov.br/portaldeloterias/api/"
 
 var client = &http.Client{Timeout: 20 * time.Second}
 
 type caixaDraw struct {
-	Numero int      `json:"numero"`
-	Data   string   `json:"dataApuracao"`
-	Dezena []string `json:"listaDezenas"`
-	Rateio []struct {
-		Faixa int     `json:"faixa"`
-		Valor float64 `json:"valorPremio"`
+	Numero  int      `json:"numero"`
+	Data    string   `json:"dataApuracao"`
+	Dezena  []string `json:"listaDezenas"`
+	Segundo []string `json:"listaDezenasSegundoSorteio"`
+	Rateio  []struct {
+		Faixa     int     `json:"faixa"`
+		Descricao string  `json:"descricaoFaixa"`
+		Valor     float64 `json:"valorPremio"`
 	} `json:"listaRateioPremio"`
 }
 
-func fetch(ctx context.Context, url string) (loto.Draw, error) {
-	var d loto.Draw
+func atoi(list []string) []int {
+	out := []int{}
+	for _, t := range list {
+		if n, err := strconv.Atoi(t); err == nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// result converte a resposta da Caixa. Na Dupla Sena as faixas do 2º sorteio vêm depois das do 1º.
+func (c caixaDraw) result(g *loto.Game) Result {
+	r := Result{Number: c.Numero, Date: c.Data}
+	r.Sets = [][]int{atoi(c.Dezena)}
+	if g.Sets == 2 {
+		r.Sets = append(r.Sets, atoi(c.Segundo))
+	}
+	r.Prizes = make([]map[int]float64, g.Sets)
+	for i := range r.Prizes {
+		r.Prizes[i] = map[int]float64{}
+	}
+	for _, x := range c.Rateio {
+		head, _, _ := strings.Cut(x.Descricao, " ")
+		hits, err := strconv.Atoi(head)
+		if err != nil || !g.Pays(hits) {
+			continue // Mês da Sorte, Time do Coração
+		}
+		i := 0
+		if _, seen := r.Prizes[0][hits]; seen && g.Sets == 2 {
+			i = 1
+		}
+		r.Prizes[i][hits] = x.Valor
+	}
+	return r
+}
+
+func fetch(ctx context.Context, url string) (caixaDraw, error) {
+	var c caixaDraw
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return d, err
+		return c, err
 	}
 	res, err := client.Do(req)
 	if err != nil {
-		return d, err
+		return c, err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return d, fmt.Errorf("a Caixa respondeu %s", res.Status)
+		return c, fmt.Errorf("a Caixa respondeu %s", res.Status)
 	}
-	var c caixaDraw
-	if err := json.NewDecoder(res.Body).Decode(&c); err != nil {
-		return d, err
-	}
-	nums := []int{}
-	for _, t := range c.Dezena {
-		n, _ := strconv.Atoi(t)
-		nums = append(nums, n)
-	}
-	d = loto.Draw{Number: c.Numero, Date: c.Data, Mask: loto.NewMask(nums)}
-	for _, r := range c.Rateio {
-		switch r.Faixa { // faixa 1 = 15 acertos, faixa 2 = 14
-		case 1:
-			d.Prize15 = r.Valor
-		case 2:
-			d.Prize14 = r.Valor
-		}
-	}
-	if d.Number < 1 || d.Mask.Count() != 15 {
-		return d, fmt.Errorf("resposta inesperada da Caixa")
-	}
-	return d, nil
+	return c, json.NewDecoder(res.Body).Decode(&c)
 }
 
 // Sync busca os concursos que faltam e devolve quantos foram gravados.
-func (s *Store) Sync(ctx context.Context) (int, error) {
-	latest, err := fetch(ctx, caixaURL)
+func (s *Store) Sync(ctx context.Context, g *loto.Game) (int, error) {
+	latest, err := fetch(ctx, caixaURL+g.ID)
 	if err != nil {
 		return 0, err
 	}
-	have, err := s.LastNumber()
+	have, err := s.LastNumber(g)
 	if err != nil {
 		return 0, err
 	}
 	added := 0
-	for n := have + 1; n <= latest.Number; n++ {
-		d := latest
-		if n != latest.Number {
-			if d, err = fetch(ctx, caixaURL+"/"+strconv.Itoa(n)); err != nil {
+	for n := have + 1; n <= latest.Numero; n++ {
+		c := latest
+		if n != latest.Numero {
+			if c, err = fetch(ctx, caixaURL+g.ID+"/"+strconv.Itoa(n)); err != nil {
 				return added, err
 			}
 		}
-		if err := s.SaveDraws([]loto.Draw{d}); err != nil {
+		if err := s.SaveResults(g, []Result{c.result(g)}); err != nil {
 			return added, err
 		}
 		added++

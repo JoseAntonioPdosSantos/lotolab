@@ -1,0 +1,96 @@
+// Comando lotolab: análises, gerador e conferência de jogos.
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"io/fs"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/JoseAntonioPdosSantos/lotolab/data"
+	"github.com/JoseAntonioPdosSantos/lotolab/internal/app"
+	"github.com/JoseAntonioPdosSantos/lotolab/web"
+)
+
+func env(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func main() {
+	path := env("DB_PATH", "lotolab.db")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		log.Fatal(err)
+	}
+	store, err := app.Open(path)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Seed(data.Results); err != nil {
+		log.Fatal(err)
+	}
+	ensureAdmin(store)
+
+	if env("AUTO_SYNC", "true") == "true" {
+		go func() {
+			for {
+				n, err := store.Sync(context.Background())
+				if err != nil {
+					log.Printf("sincronização: %v", err)
+				} else if n > 0 {
+					log.Printf("%d concurso(s) novo(s)", n)
+				}
+				time.Sleep(time.Hour)
+			}
+		}()
+	}
+
+	static, err := fs.Sub(web.Dist, "dist")
+	if err != nil {
+		log.Fatal(err)
+	}
+	addr := env("ADDR", "127.0.0.1:8080")
+	server := &http.Server{
+		Addr:              addr,
+		Handler:           app.NewServer(store, static, env("SECURE_COOKIE", "false") == "true").Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      5 * time.Minute,
+	}
+	log.Printf("lotolab em http://%s", addr)
+	log.Fatal(server.ListenAndServe())
+}
+
+// ensureAdmin cria o primeiro administrador.
+func ensureAdmin(store *app.Store) {
+	users, err := store.Users()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if len(users) > 0 {
+		return
+	}
+	name, password := env("ADMIN_USER", "admin"), os.Getenv("ADMIN_PASSWORD")
+	generated := password == ""
+	if generated {
+		b := make([]byte, 12)
+		if _, err := rand.Read(b); err != nil {
+			log.Fatal(err)
+		}
+		password = base64.RawURLEncoding.EncodeToString(b)
+	}
+	if err := store.CreateUser(name, password, true); err != nil {
+		log.Fatalf("criando administrador: %v", err)
+	}
+	if generated {
+		log.Printf("PRIMEIRO ACESSO  usuário: %s  senha: %s  (troque depois de entrar)", name, password)
+	}
+}

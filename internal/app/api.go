@@ -17,11 +17,24 @@ import (
 	"github.com/JoseAntonioPdosSantos/lotolab/internal/loto"
 )
 
-const cookieName = "lotolab_session"
+const (
+	cookieName = "lotolab_session"
+	freeGames  = 3 // jogos por geração e por concurso no plano grátis
+)
+
+// Options configura o cadastro e os planos.
+type Options struct {
+	SecureCookie bool
+	Signup       bool   // permite criar conta pela tela de login
+	TrustProxy   bool   // usa o IP informado pelo túnel
+	Price        string // texto exibido, como "R$ 9,90"
+	PixKey       string
+	Contact      string
+}
 
 type Server struct {
 	store  *Store
-	secure bool
+	opt    Options
 	static fs.FS
 
 	mu    sync.Mutex
@@ -34,8 +47,8 @@ type attempt struct {
 	until time.Time
 }
 
-func NewServer(store *Store, static fs.FS, secureCookie bool) *Server {
-	return &Server{store: store, static: static, secure: secureCookie,
+func NewServer(store *Store, static fs.FS, opt Options) *Server {
+	return &Server{store: store, static: static, opt: opt,
 		fails: map[string]attempt{}, heavy: make(chan struct{}, 2)}
 }
 
@@ -92,7 +105,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	host := s.clientIP(r)
 	key := host + "|" + strings.ToLower(in.Username)
 	s.mu.Lock()
 	a := s.fails[key]
@@ -116,20 +129,79 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "usuário ou senha incorretos")
 		return
 	}
+	s.startSession(w, u)
+}
+
+func (s *Server) clientIP(r *http.Request) string {
+	if ip := r.Header.Get("Cf-Connecting-Ip"); s.opt.TrustProxy && ip != "" {
+		return ip
+	}
+	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	return host
+}
+
+func (s *Server) startSession(w http.ResponseWriter, u User) {
 	token, err := s.store.NewSession(u.ID)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "não foi possível entrar")
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: token, Path: "/", MaxAge: int(sessionTTL.Seconds()),
-		HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteStrictMode})
+		HttpOnly: true, Secure: s.opt.SecureCookie, SameSite: http.SameSiteStrictMode})
 	reply(w, http.StatusOK, u)
+}
+
+// signup cria a conta e já entra. Há um limite de cadastros por endereço.
+func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
+	if !s.opt.Signup {
+		fail(w, http.StatusForbidden, "o cadastro está fechado")
+		return
+	}
+	var in struct {
+		Username, Email, Password string
+		Accept                    bool
+	}
+	if err := decode(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if !in.Accept {
+		fail(w, http.StatusBadRequest, "é preciso aceitar os termos")
+		return
+	}
+	key := "cadastro|" + s.clientIP(r)
+	s.mu.Lock()
+	a := s.fails[key]
+	if time.Now().After(a.until) {
+		a = attempt{until: time.Now().Add(time.Hour)}
+	}
+	a.count++
+	if len(s.fails) > 10000 {
+		clear(s.fails)
+	}
+	s.fails[key] = a
+	s.mu.Unlock()
+	if a.count > 10 {
+		fail(w, http.StatusTooManyRequests, "muitos cadastros, tente mais tarde")
+		return
+	}
+	id, err := s.store.Register(in.Username, in.Email, in.Password)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.startSession(w, User{ID: id, Username: strings.TrimSpace(in.Username), Email: strings.ToLower(strings.TrimSpace(in.Email))})
 }
 
 // Handler monta as rotas da API e entrega a interface.
 func (s *Server) Handler() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("POST /api/login", s.login)
+	m.HandleFunc("POST /api/signup", s.signup)
+	m.HandleFunc("GET /api/config", func(w http.ResponseWriter, _ *http.Request) {
+		reply(w, http.StatusOK, map[string]any{"signup": s.opt.Signup, "price": s.opt.Price,
+			"pixKey": s.opt.PixKey, "contact": s.opt.Contact, "freeGames": freeGames})
+	})
 	m.HandleFunc("POST /api/logout", s.auth(false, func(w http.ResponseWriter, r *http.Request, _ User) (any, error) {
 		if c, err := r.Cookie(cookieName); err == nil {
 			s.store.EndSession(c.Value)
@@ -165,10 +237,15 @@ func (s *Server) Handler() http.Handler {
 		}{loto.Analyze(draws), last.Number, last.Date, loto.DefaultRules()}, nil
 	}))
 
-	m.HandleFunc("POST /api/generate", s.auth(false, func(_ http.ResponseWriter, r *http.Request, _ User) (any, error) {
+	m.HandleFunc("POST /api/generate", s.auth(false, func(_ http.ResponseWriter, r *http.Request, u User) (any, error) {
 		var rules loto.Rules
 		if err := decode(r, &rules); err != nil {
 			return nil, err
+		}
+		if !u.Full { // grátis: regras padrão e poucos jogos
+			games := min(max(rules.Games, 1), freeGames)
+			rules = loto.DefaultRules()
+			rules.Games = games
 		}
 		draws, err := s.store.Draws()
 		if err != nil {
@@ -189,7 +266,10 @@ func (s *Server) Handler() http.Handler {
 		return map[string]any{"games": games, "conflicts": res.Conflicts, "p11": p11, "p12": p12, "p13": p13}, nil
 	}))
 
-	m.HandleFunc("POST /api/backtest", s.auth(false, func(_ http.ResponseWriter, r *http.Request, _ User) (any, error) {
+	m.HandleFunc("POST /api/backtest", s.auth(false, func(_ http.ResponseWriter, r *http.Request, u User) (any, error) {
+		if !u.Full {
+			return nil, errors.New("o teste no histórico faz parte do plano completo")
+		}
 		var in struct {
 			Rules loto.Rules
 			Last  int
@@ -210,7 +290,21 @@ func (s *Server) Handler() http.Handler {
 	}))
 
 	m.HandleFunc("GET /api/bets", s.auth(false, func(_ http.ResponseWriter, _ *http.Request, u User) (any, error) {
-		return s.store.Bets(u.ID)
+		bets, err := s.store.Bets(u.ID)
+		if err != nil || u.Full {
+			return bets, err
+		}
+		// Grátis: jogos pendentes e só o último concurso conferido (a lista vem do mais novo).
+		visible, latest := []Bet{}, 0
+		for _, b := range bets {
+			if b.Drawn && latest == 0 {
+				latest = b.Contest
+			}
+			if !b.Drawn || b.Contest == latest {
+				visible = append(visible, b)
+			}
+		}
+		return visible, nil
 	}))
 	m.HandleFunc("POST /api/bets", s.auth(false, func(_ http.ResponseWriter, r *http.Request, u User) (any, error) {
 		var in struct {
@@ -238,7 +332,13 @@ func (s *Server) Handler() http.Handler {
 			}
 			masks = append(masks, mask)
 		}
-		return ok, s.store.SaveBets(u.ID, in.Contest, masks)
+		limit := 0
+		if !u.Full {
+			if limit = freeGames; in.Contest != last+1 {
+				return nil, errors.New("no plano grátis, salve apenas para o próximo concurso")
+			}
+		}
+		return ok, s.store.SaveBets(u.ID, in.Contest, masks, limit)
 	}))
 	m.HandleFunc("DELETE /api/bets/{id}", s.auth(false, func(_ http.ResponseWriter, r *http.Request, u User) (any, error) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -268,6 +368,25 @@ func (s *Server) Handler() http.Handler {
 			return nil, errors.New("usuário inválido")
 		}
 		return ok, s.store.SetPassword(id, in.Password)
+	}))
+
+	m.HandleFunc("POST /api/users/{id}/plan", s.auth(true, func(_ http.ResponseWriter, r *http.Request, _ User) (any, error) {
+		var in struct{ Days int }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || in.Days < 0 || in.Days > 366 {
+			return nil, errors.New("pedido inválido")
+		}
+		return ok, s.store.AddDays(id, in.Days)
+	}))
+	m.HandleFunc("DELETE /api/users/{id}", s.auth(true, func(_ http.ResponseWriter, r *http.Request, _ User) (any, error) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			return nil, errors.New("usuário inválido")
+		}
+		return ok, s.store.DeleteUser(id)
 	}))
 
 	m.HandleFunc("POST /api/draws", s.auth(true, func(_ http.ResponseWriter, r *http.Request, _ User) (any, error) {

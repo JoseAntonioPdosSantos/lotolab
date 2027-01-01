@@ -9,6 +9,11 @@ services:
       ADMIN_USER: ${ADMIN_USER:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       SECURE_COOKIE: ${SECURE_COOKIE:-false}
+      SIGNUP: ${SIGNUP:-true}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      PRICE: ${PRICE:-R$$ 9,90}
+      PIX_KEY: ${PIX_KEY:-}
+      CONTACT: ${CONTACT:-}
     volumes:
       - dados:/data
 

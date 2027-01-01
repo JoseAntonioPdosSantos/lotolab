@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/mail"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -36,9 +38,21 @@ CREATE TABLE IF NOT EXISTS bets(
 const sessionTTL = 30 * 24 * time.Hour
 
 type User struct {
-	ID       int64  `json:"id"`
-	Username string `json:"username"`
-	Admin    bool   `json:"admin"`
+	ID        int64  `json:"id"`
+	Username  string `json:"username"`
+	Admin     bool   `json:"admin"`
+	Email     string `json:"email"`
+	PaidUntil int64  `json:"paidUntil"`
+	Full      bool   `json:"full"` // plano completo ativo
+}
+
+const userColumns = "u.id,u.username,u.admin,u.email,u.paid_until"
+
+func scanUser(row interface{ Scan(...any) error }, extra ...any) (User, error) {
+	var u User
+	err := row.Scan(append([]any{&u.ID, &u.Username, &u.Admin, &u.Email, &u.PaidUntil}, extra...)...)
+	u.Full = u.Admin || u.PaidUntil > time.Now().Unix()
+	return u, err
 }
 
 type Store struct{ db *sql.DB }
@@ -52,7 +66,31 @@ func Open(path string) (*Store, error) {
 	if _, err := db.Exec(schema); err != nil {
 		return nil, err
 	}
+	if err := migrate(db); err != nil {
+		return nil, err
+	}
 	return &Store{db}, nil
+}
+
+// migrate acrescenta colunas novas a um banco já existente.
+func migrate(db *sql.DB) error {
+	columns := []struct{ name, ddl string }{
+		{"email", "ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''"},
+		{"paid_until", "ALTER TABLE users ADD COLUMN paid_until INTEGER NOT NULL DEFAULT 0"},
+	}
+	for _, c := range columns {
+		var n int
+		if err := db.QueryRow("SELECT count(*) FROM pragma_table_info('users') WHERE name=?", c.name).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			if _, err := db.Exec(c.ddl); err != nil {
+				return err
+			}
+		}
+	}
+	_, err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email COLLATE NOCASE) WHERE email<>''")
+	return err
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -139,16 +177,59 @@ func hashPassword(p string) (string, error) {
 }
 
 func (s *Store) CreateUser(name, password string, admin bool) error {
+	_, err := s.insertUser(name, "", password, admin)
+	return err
+}
+
+var usernameRule = regexp.MustCompile(`^[\p{L}\p{N} ._-]{3,30}$`)
+
+// Register cria uma conta no plano grátis.
+func (s *Store) Register(name, email, password string) (int64, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	addr, err := mail.ParseAddress(email)
+	if err != nil || addr.Address != email || len(email) > 120 {
+		return 0, errors.New("informe um e-mail válido")
+	}
+	return s.insertUser(name, email, password, false)
+}
+
+func (s *Store) insertUser(name, email, password string, admin bool) (int64, error) {
 	name = strings.TrimSpace(name)
-	if len(name) < 3 || len(name) > 30 {
-		return errUser
+	if !usernameRule.MatchString(name) {
+		return 0, errUser
 	}
 	h, err := hashPassword(password)
 	if err != nil {
+		return 0, err
+	}
+	res, err := s.db.Exec("INSERT INTO users(username,email,hash,admin) VALUES(?,?,?,?)", name, email, h, admin)
+	if err != nil {
+		return 0, errors.New("esse usuário ou e-mail já está cadastrado")
+	}
+	return res.LastInsertId()
+}
+
+// AddDays libera o plano completo, somando ao que ainda estiver valendo.
+// Com days igual a zero, volta ao plano grátis.
+func (s *Store) AddDays(id int64, days int) error {
+	var err error
+	if days == 0 {
+		_, err = s.db.Exec("UPDATE users SET paid_until=0 WHERE id=?", id)
+	} else {
+		now := time.Now().Unix()
+		_, err = s.db.Exec("UPDATE users SET paid_until=max(paid_until,?)+? WHERE id=?", now, days*86400, id)
+	}
+	return err
+}
+
+// DeleteUser apaga uma conta comum, com seus jogos e sessões.
+func (s *Store) DeleteUser(id int64) error {
+	res, err := s.db.Exec("DELETE FROM users WHERE id=? AND admin=0", id)
+	if err != nil {
 		return err
 	}
-	if _, err = s.db.Exec("INSERT INTO users(username,hash,admin) VALUES(?,?,?)", name, h, admin); err != nil {
-		return errors.New("esse usuário já existe")
+	if n, _ := res.RowsAffected(); n == 0 {
+		return errors.New("conta não encontrada")
 	}
 	return nil
 }
@@ -167,15 +248,15 @@ func (s *Store) SetPassword(id int64, password string) error {
 }
 
 func (s *Store) Users() ([]User, error) {
-	rows, err := s.db.Query("SELECT id,username,admin FROM users ORDER BY username")
+	rows, err := s.db.Query("SELECT " + userColumns + " FROM users u ORDER BY u.username")
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []User{}
 	for rows.Next() {
-		var u User
-		if err := rows.Scan(&u.ID, &u.Username, &u.Admin); err != nil {
+		u, err := scanUser(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, u)
@@ -185,10 +266,15 @@ func (s *Store) Users() ([]User, error) {
 
 var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("senha-inexistente"), bcrypt.DefaultCost)
 
+// Authenticate aceita o nome de usuário ou o e-mail.
 func (s *Store) Authenticate(name, password string) (User, bool) {
-	var u User
 	hash := string(dummyHash) // mantém o mesmo tempo de resposta para usuário inexistente
-	err := s.db.QueryRow("SELECT id,username,admin,hash FROM users WHERE username=?", name).Scan(&u.ID, &u.Username, &u.Admin, &hash)
+	row := s.db.QueryRow("SELECT "+userColumns+`,u.hash FROM users u
+		WHERE u.username=?1 OR (u.email<>'' AND u.email=lower(?1))`, name)
+	u, err := scanUser(row, &hash)
+	if err != nil {
+		hash = string(dummyHash)
+	}
 	ok := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
 	return u, err == nil && ok
 }
@@ -211,9 +297,8 @@ func (s *Store) NewSession(userID int64) (string, error) {
 }
 
 func (s *Store) SessionUser(token string) (User, bool) {
-	var u User
-	err := s.db.QueryRow(`SELECT u.id,u.username,u.admin FROM sessions s JOIN users u ON u.id=s.user_id
-		WHERE s.token=? AND s.expires>?`, digest(token), time.Now().Unix()).Scan(&u.ID, &u.Username, &u.Admin)
+	u, err := scanUser(s.db.QueryRow("SELECT "+userColumns+` FROM sessions s JOIN users u ON u.id=s.user_id
+		WHERE s.token=? AND s.expires>?`, digest(token), time.Now().Unix()))
 	return u, err == nil
 }
 
@@ -232,7 +317,8 @@ type Bet struct {
 	Prize   float64 `json:"prize"`
 }
 
-func (s *Store) SaveBets(userID int64, contest int, games []loto.Mask) error {
+// SaveBets grava os jogos; limit maior que zero restringe o total por concurso.
+func (s *Store) SaveBets(userID int64, contest int, games []loto.Mask, limit int) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -243,6 +329,15 @@ func (s *Store) SaveBets(userID int64, contest int, games []loto.Mask) error {
 			userID, contest, g, time.Now().Unix())
 		if err != nil {
 			return err
+		}
+	}
+	if limit > 0 {
+		var n int
+		if err := tx.QueryRow("SELECT count(*) FROM bets WHERE user_id=? AND contest=?", userID, contest).Scan(&n); err != nil {
+			return err
+		}
+		if n > limit {
+			return fmt.Errorf("o plano grátis guarda até %d jogos por concurso", limit)
 		}
 	}
 	return tx.Commit()

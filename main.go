@@ -59,8 +59,15 @@ func main() {
 	}
 	addr := env("ADDR", "127.0.0.1:2000")
 	server := &http.Server{
-		Addr:              addr,
-		Handler:           app.NewServer(store, static, env("SECURE_COOKIE", "false") == "true").Handler(),
+		Addr: addr,
+		Handler: app.NewServer(store, static, app.Options{
+			SecureCookie: env("SECURE_COOKIE", "false") == "true",
+			Signup:       env("SIGNUP", "true") == "true",
+			TrustProxy:   env("TRUST_PROXY", "false") == "true",
+			Price:        env("PRICE", "R$ 9,90"),
+			PixKey:       os.Getenv("PIX_KEY"),
+			Contact:      os.Getenv("CONTACT"),
+		}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      5 * time.Minute,

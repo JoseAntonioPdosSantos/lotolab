@@ -41,3 +41,5 @@ th, td { padding: 5px; text-align: center; border-bottom: 1px solid #fff2; }
 @keyframes rise { from { opacity: 0; transform: translateY(20px); } }
 @keyframes grow { from { transform: scaleX(0); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+.terms { font-size: 13px; color: var(--muted); }
+button.link { width: 100%; margin-top: 10px; }

@@ -3,12 +3,14 @@ import { api, money, pad, pct } from './api'
 import Rules from './Rules'
 import { Balls, Card, useAction } from './ui'
 
-export default function Generator({ stats, rules, setRules }) {
+export default function Generator({ user, config, stats, rules, setRules }) {
   const [result, setResult] = useState(null)
   const [contest, setContest] = useState(stats.lastNumber + 1)
   const { busy, message, run } = useAction()
 
-  const generate = () => run(async () => setResult(await api('/generate', { method: 'POST', body: rules })))
+  const games = user.full ? rules.games : Math.min(rules.games, config.freeGames)
+  const generate = () =>
+    run(async () => setResult(await api('/generate', { method: 'POST', body: { ...rules, games } })))
   const save = () =>
     run(
       () => api('/bets', { method: 'POST', body: { contest, games: result.games } }),
@@ -23,11 +25,27 @@ export default function Generator({ stats, rules, setRules }) {
   return (
     <>
       <Card title={`Gerador para o concurso ${stats.lastNumber + 1}`}>
-        <Rules rules={rules} stats={stats} onChange={setRules} />
+        {user.full ? (
+          <Rules rules={rules} stats={stats} onChange={setRules} />
+        ) : (
+          <div className="row">
+            Quantos jogos
+            <input
+              type="number"
+              min="1"
+              max={config.freeGames}
+              value={games}
+              onChange={(e) => setRules({ ...rules, games: Number(e.target.value) })}
+            />
+            <small>
+              Plano grátis: até {config.freeGames} jogos com as regras padrão. As demais opções estão no plano completo.
+            </small>
+          </div>
+        )}
         <button onClick={generate} disabled={busy}>
           🎲 Gerar jogos
         </button>{' '}
-        <small>{money(rules.games * 3.5)} por concurso</small>
+        <small>{money(games * 3.5)} por concurso</small>
         {message && <p className="message">{message}</p>}
       </Card>
       {result && (

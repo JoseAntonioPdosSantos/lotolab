@@ -63,6 +63,20 @@ export default function Admin({ stats, reload }) {
     if (password) accounts.run(() => api(`/users/${u.id}/password`, { method: 'POST', body: { password } }), 'Senha trocada.')
   }
 
+  const setPlan = (u, days) =>
+    accounts.run(async () => {
+      if (!window.confirm(days ? `Liberar ${days} dias para ${u.username}?` : `Voltar ${u.username} ao grátis?`)) return
+      await api(`/users/${u.id}/plan`, { method: 'POST', body: { days } })
+      setUsers(await api('/users'))
+    })
+
+  const remove = (u) =>
+    accounts.run(async () => {
+      if (!window.confirm(`Excluir a conta ${u.username} e todos os jogos dela?`)) return
+      await api('/users/' + u.id, { method: 'DELETE' })
+      setUsers(await api('/users'))
+    })
+
   return (
     <>
       <Card title="Atualizar resultados">
@@ -102,8 +116,29 @@ export default function Admin({ stats, reload }) {
           <button>Criar conta</button>
         </form>
         {users.map((u) => (
-          <div className="row" key={u.id}>
-            {u.username} {u.admin && <small>(administrador)</small>}
+          <div className="row game" key={u.id}>
+            <b>{u.username}</b>
+            <small>
+              {u.email} ·{' '}
+              {u.admin
+                ? 'administrador'
+                : u.full
+                  ? 'completo até ' + new Date(u.paidUntil * 1000).toLocaleDateString('pt-BR')
+                  : 'grátis'}
+            </small>
+            {!u.admin && (
+              <>
+                <button onClick={() => setPlan(u, 30)}>+30 dias</button>
+                {u.full && (
+                  <button className="secondary" onClick={() => setPlan(u, 0)}>
+                    Voltar ao grátis
+                  </button>
+                )}
+                <button className="secondary" onClick={() => remove(u)}>
+                  Excluir
+                </button>
+              </>
+            )}
             <button className="secondary" onClick={() => resetPassword(u)}>
               Trocar senha
             </button>

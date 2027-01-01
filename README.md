@@ -48,9 +48,21 @@ Troque em **Conta** e crie as contas das outras pessoas em **Administração**.
 | `ADMIN_USER` / `ADMIN_PASSWORD` | `admin` / gerada | primeiro administrador |
 | `AUTO_SYNC` | `true` | busca resultados na Caixa a cada hora |
 | `SECURE_COOKIE` | `false` | use `true` quando houver HTTPS |
+| `SIGNUP` | `true` | permite criar conta na tela de login |
+| `PRICE` / `PIX_KEY` / `CONTACT` | `R$ 9,90` / vazio | dados exibidos na tela de planos |
+| `TRUST_PROXY` | `false` | `true` apenas atrás do túnel ou proxy, para limitar tentativas por visitante |
 | `BIND` | `127.0.0.1` | somente Docker Compose: `0.0.0.0` libera na rede local |
 
 Para publicar na internet, coloque um proxy com HTTPS na frente e use `SECURE_COOKIE=true`.
+
+## Planos
+
+| Plano | Inclui |
+|---|---|
+| Grátis | até 3 jogos por concurso com as regras padrão, análises e conferência do último concurso |
+| Completo | todas as regras, até 50 jogos, teste no histórico e histórico completo |
+
+A liberação é manual: depois de receber o pagamento, use **+30 dias** em **Administração**.
 
 ## Resultados
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
-import { Balls, Card, numbersOf, useAction } from './ui'
+import { Balls, Card, columns, numbersOf, useAction } from './ui'
 
 export default function Admin({ game, reload }) {
   const empty = () => Array.from({ length: game.sets }, () => [])
@@ -105,7 +105,7 @@ export default function Admin({ game, reload }) {
               {game.sets > 1 && `${i + 1}º sorteio: `}
               {s.length}/{game.drawn} dezenas
             </b>
-            <Balls numbers={numbersOf(game)} kind={(n) => (s.includes(n) ? 'fixed' : '')} onPick={(n) => pick(i, n)} />
+            <Balls numbers={numbersOf(game)} kind={(n) => (s.includes(n) ? 'fixed' : '')} onPick={(n) => pick(i, n)} className="volante" cols={columns(game.n)} />
             <div className="row">
               {game.tiers.map((t) => (
                 <label key={t}>

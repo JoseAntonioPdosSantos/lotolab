@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, money, pad, pct } from './api'
+import Machine, { reelsFor } from './Machine'
 import Rules from './Rules'
-import { Balls, Card, useAction } from './ui'
+import { Card, Slip, useAction } from './ui'
 
 const chance = (v) => (v > 0 && v < 0.1 ? 'menos de 0,1%' : pct(v))
 
@@ -11,8 +12,48 @@ export default function Generator({ game, user, config, stats, rules, setRules }
   const { busy, message, run } = useAction()
 
   const games = user.full ? rules.games : Math.min(rules.games, config.freeGames)
+  const [spinning, setSpinning] = useState(false)
+  const [stopped, setStopped] = useState(0)
+  const [shown, setShown] = useState(0)
+
+  const max = user.full ? 50 : config.freeGames
+  const setGames = (n) => setRules({ ...rules, games: Math.min(Math.max(n, 1), max) })
+
   const generate = () =>
-    run(async () => setResult(await api('/generate', { method: 'POST', body: { game: game.id, rules: { ...rules, games } } })))
+    run(async () => {
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, still ? 0 : ms))
+      setSpinning(true)
+      setStopped(0)
+      try {
+        const [next] = await Promise.all([api('/generate', { method: 'POST', body: { game: game.id, rules: { ...rules, games } } }), wait(900)])
+        setResult(next)
+        setShown(0)
+        const cols = reelsFor(game.pick)
+        for (let col = 1; col <= cols; col++) {
+          setStopped(col)
+          await wait(1300 / cols)
+        }
+      } finally {
+        setSpinning(false)
+      }
+    })
+  const ready = result && !spinning
+  // As setas aparecem enquanto os jogos ainda estão abaixo da tela.
+  const list = useRef(null)
+  const [below, setBelow] = useState(false)
+  useEffect(() => {
+    if (!ready) return setBelow(false)
+    const check = () => setBelow(list.current?.getBoundingClientRect().top > innerHeight - 160)
+    check()
+    addEventListener('scroll', check, { passive: true })
+    addEventListener('resize', check)
+    return () => {
+      removeEventListener('scroll', check)
+      removeEventListener('resize', check)
+    }
+  }, [ready, result])
+  const step = (d) => setShown((i) => (i + d + result.games.length) % result.games.length)
   const save = () =>
     run(
       () => api('/bets', { method: 'POST', body: { game: game.id, contest, games: result.games } }),
@@ -24,56 +65,103 @@ export default function Generator({ game, user, config, stats, rules, setRules }
       'Jogos copiados.',
     )
 
+  const current = result?.games[shown]
+  const caption = current ? `Jogo ${shown + 1} de ${result.games.length}` : `Último sorteio, concurso ${game.lastNumber}`
+
   return (
-    <>
-      <Card title={`${game.name}: concurso ${game.lastNumber + 1}`}>
-        {user.full ? (
-          <Rules game={game} rules={rules} stats={stats} onChange={setRules} />
-        ) : (
-          <div className="row">
-            Quantos jogos
-            <input
-              type="number"
-              min="1"
-              max={config.freeGames}
-              value={games}
-              onChange={(e) => setRules({ ...rules, games: Number(e.target.value) })}
-            />
-            <small>
-              Plano grátis: até {config.freeGames} jogos com as regras padrão. As demais opções estão no plano completo.
-            </small>
+    <div className="generator">
+      <section className="cabinet">
+        <h2>
+          {game.name} {game.lastNumber + 1}
+        </h2>
+        <div className="display" aria-live="polite">
+          {ready ? (
+            <>
+              <strong className="big">{chance(result.chances[0].pct)}</strong>
+              <span>de chance de pelo menos um jogo {result.chances[0].label}</span>
+            </>
+          ) : (
+            <span>{spinning ? 'Girando os rolos…' : 'Toque em girar para gerar seus jogos'}</span>
+          )}
+        </div>
+        <Machine game={game} numbers={current ?? stats.last} spinning={spinning} stopped={stopped} caption={caption} />
+        <div className="pager">
+          {ready && (
+            <button className="secondary" onClick={() => step(-1)} aria-label="Jogo anterior">
+              ‹
+            </button>
+          )}
+          <span>{spinning ? '\u00a0' : caption}</span>
+          {ready && (
+            <button className="secondary" onClick={() => step(1)} aria-label="Próximo jogo">
+              ›
+            </button>
+          )}
+        </div>
+        <div className="controls">
+          <div className="stepper">
+            <small>Jogos</small>
+            <div>
+              <button className="secondary" onClick={() => setGames(games - 1)} aria-label="Menos um jogo">
+                −
+              </button>
+              <b>{games}</b>
+              <button className="secondary" onClick={() => setGames(games + 1)} aria-label="Mais um jogo">
+                +
+              </button>
+            </div>
           </div>
-        )}
-        <button onClick={generate} disabled={busy}>
-          🎲 Gerar jogos
-        </button>{' '}
-        <small>{money(games * game.price)} por concurso</small>
-        {message && <p className="message">{message}</p>}
-      </Card>
-      {result && (
-        <Card title="Seus jogos">
+          <button className="spin" onClick={generate} disabled={busy} aria-label="Gerar jogos">
+            Girar
+          </button>
+          <div className="stepper">
+            <small>Custo</small>
+            <b>{money(games * game.price)}</b>
+          </div>
+        </div>
+        {!result && message && <p className="message">{message}</p>}
+      </section>
+      {user.full ? (
+        <details className="card setup">
+          <summary>Ajustar regras</summary>
+          <Rules game={game} rules={rules} stats={stats} onChange={setRules} />
+        </details>
+      ) : (
+        <p className="card">
+          Plano grátis: até {config.freeGames} jogos com as regras padrão. As demais opções estão no plano completo.
+        </p>
+      )}
+      {below && (
+        <button className="more" onClick={() => list.current.scrollIntoView({ behavior: 'smooth' })}>
+          Ver seus jogos
+          <span aria-hidden="true" />
+          <span aria-hidden="true" />
+        </button>
+      )}
+      <div ref={list} className="anchor" />
+      {ready && (
+        <Card className="result" title="Seus jogos">
           {result.conflicts?.length > 0 && (
             <p className="message">Não deu para cumprir tudo. Regras em conflito: {result.conflicts.join(', ')}.</p>
           )}
           <p>
-            Chance de pelo menos um jogo {result.chances[0].label}:{' '}
-            <strong className="big">{chance(result.chances[0].pct)}</strong>
-            <br />
-            <small>
-              {result.chances
-                .slice(1)
-                .map((c) => `${c.label}: ${chance(c.pct)}`)
-                .join(' · ')}
-            </small>
+          <p>
+            {result.chances
+              .slice(1)
+              .map((c) => `${c.label}: ${chance(c.pct)}`)
+              .join(' · ')}
             {game.note && <small> {game.note}</small>}
           </p>
-          {result.games.map((g, i) => (
-            <div className="game" key={g.join()}>
-              <b>Jogo {i + 1}</b>
-              <Balls numbers={g} />
-            </div>
-          ))}
-          <div className="row">
+          </p>
+          <div className={game.n > 25 ? 'slips wide' : 'slips'}>
+            {result.games.map((g, i) => (
+              <figure key={g.join()}>
+                <figcaption>Jogo {i + 1}</figcaption>
+                <Slip game={game} numbers={g} />
+              </figure>
+            ))}
+          </div>
+          <div className="row savebar">
             Concurso <input type="number" value={contest} onChange={(e) => setContest(Number(e.target.value))} />
             <button onClick={save} disabled={busy}>
               Salvar jogos
@@ -85,6 +173,6 @@ export default function Generator({ game, user, config, stats, rules, setRules }
           {message && <p className="message">{message}</p>}
         </Card>
       )}
-    </>
+    </div>
   )
 }

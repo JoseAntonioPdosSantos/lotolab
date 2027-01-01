@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, money } from './api'
-import { Balls, Card, useAction } from './ui'
+import { Card, Slip, useAction } from './ui'
 
 export default function Bets({ game }) {
   const [bets, setBets] = useState([])
@@ -52,12 +52,13 @@ export default function Bets({ game }) {
       {bets.length === 0 && <Card>Você ainda não salvou jogos.</Card>}
       {contests.map((c) => (
         <Card key={c} title={`Concurso ${c}`}>
+          <div className={game.n > 25 ? 'slips wide' : 'slips'}>
           {bets
             .filter((b) => b.contest === c)
             .map((b) => (
               <div className="game" key={b.id}>
                 {b.drawn ? (
-                  <b>
+                  <b className={b.won ? 'win' : undefined}>
                     {b.hits} acertos {b.won && '🎉 ' + money(b.prize)}
                   </b>
                 ) : (
@@ -68,9 +69,10 @@ export default function Bets({ game }) {
                     </button>
                   </span>
                 )}
-                <Balls numbers={b.numbers} kind={(n) => (b.matched.includes(n) ? 'fixed' : '')} />
+                <Slip game={game} numbers={b.numbers} hit={b.matched} />
               </div>
             ))}
+          </div>
         </Card>
       ))}
     </>

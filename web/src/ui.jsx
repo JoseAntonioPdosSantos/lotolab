@@ -1,17 +1,22 @@
 import { useState } from 'react'
 import { pad, pct } from './api'
 
-export function Balls({ numbers, kind = () => '', onPick }) {
-  const size = numbers.length > 30 ? 'balls small' : 'balls'
+export function Balls({ numbers, kind = () => '', onPick, className = '', cols, label }) {
   const Tag = onPick ? 'button' : 'span'
   return (
-    <div className={size}>
+    <div
+      className={['balls', numbers.length > 30 ? 'small' : '', className].join(' ')}
+      style={cols && { '--cols': cols }}
+      role={label ? 'img' : undefined}
+      aria-label={label}
+    >
       {numbers.map((n, i) => (
         <Tag
           key={n}
           type={onPick ? 'button' : undefined}
           className={'ball ' + kind(n)}
-          style={{ animationDelay: `${Math.min(i * 30, 900)}ms` }}
+          style={{ animationDelay: `${cols ? (i % cols) * (700 / cols) : Math.min(i * 30, 900)}ms` }} // por coluna, como um rolo
+          aria-pressed={onPick ? kind(n) !== '' : undefined}
           onClick={onPick ? () => onPick(n) : undefined}
         >
           {pad(n)}
@@ -23,9 +28,19 @@ export function Balls({ numbers, kind = () => '', onPick }) {
 
 export const numbersOf = (game) => Array.from({ length: game.n }, (_, i) => game.min + i)
 
-export function Card({ title, children }) {
+// columns é a largura do volante conforme o total de dezenas da modalidade.
+export const columns = (n) => (n <= 25 ? 5 : n <= 31 ? 7 : 10)
+
+// Slip desenha um jogo como no volante: todas as casas, com as dezenas jogadas marcadas.
+export function Slip({ game, numbers, hit = [] }) {
+  const kind = (n) => (hit.includes(n) ? 'on hit' : numbers.includes(n) ? 'on' : 'off')
+  const label = 'Dezenas ' + numbers.map(pad).join(', ') + (hit.length ? '. Acertos: ' + hit.map(pad).join(', ') : '')
+  return <Balls numbers={numbersOf(game)} kind={kind} className="volante slip" cols={columns(game.n)} label={label} />
+}
+
+export function Card({ title, children, className = '' }) {
   return (
-    <section className="card">
+    <section className={'card ' + className}>
       {title && <h2>{title}</h2>}
       {children}
     </section>

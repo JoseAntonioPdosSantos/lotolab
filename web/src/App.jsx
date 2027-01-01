@@ -5,7 +5,8 @@ import { api } from './api'
 import Backtest from './Backtest'
 import Bets from './Bets'
 import Generator from './Generator'
-import { Card, useAction } from './ui'
+import Logo from './Logo'
+import { Balls, Card, Slip, useAction } from './ui'
 
 function Login({ config, onLogin }) {
   const [signup, setSignup] = useState(false)
@@ -18,7 +19,11 @@ function Login({ config, onLogin }) {
   }
   return (
     <main className="login">
-      <Card title="🍀 lotolab">
+      <div className="cover">
+        <Logo />
+        <strong className="wordmark">LOTOLAB</strong>
+      </div>
+      <Card title={signup ? 'Criar conta' : 'Entrar'}>
         <form onSubmit={submit} key={String(signup)}>
           <input
             name="username"
@@ -154,20 +159,54 @@ export default function App() {
   const ready = game && stats && rules
   const key = gameId + (game?.lastNumber ?? '')
 
+  const icons = { Gerador: '🎰', 'Meus jogos': '🎟️', Análises: '📊', 'Testar regra': '🧪', Plano: '⭐', Conta: '👤', Administração: '⚙️' }
   const tabs = ['Gerador', 'Meus jogos', 'Análises', 'Testar regra', 'Plano', 'Conta', ...(user.admin ? ['Administração'] : [])]
   return (
-    <>
-      <nav>
-        {tabs.map((t) => (
-          <button key={t} className={t === tab ? 'active' : ''} onClick={() => {
-            setTab(t)
-            api('/me').then(setUser, () => setUser(null)) // o plano pode ter mudado
-          }}>
-            {t}
-          </button>
-        ))}
-        <button onClick={logout}>Sair ({user.username})</button>
-      </nav>
+      <div className="shell">
+      <aside>
+        <div className="brand">
+          <Logo />
+          <span className="wordmark">LOTOLAB</span>
+        </div>
+        <nav>
+          {tabs.map((t) => (
+            <button
+              key={t}
+              className={t === tab ? 'active' : ''}
+              aria-current={t === tab ? 'page' : undefined}
+              onClick={() => {
+                setTab(t)
+                api('/me').then(setUser, () => setUser(null)) // o plano pode ter mudado
+              }}
+            >
+              <span aria-hidden="true">{icons[t]}</span>
+              {t}
+            </button>
+          ))}
+        </nav>
+        {ready && (
+          <div className="lastdraw">
+            <p>
+              {game.name} {game.lastNumber}
+              <small>{game.lastDate}</small>
+            </p>
+            {game.n > 31 ? <Balls numbers={stats.last} /> : <Slip game={game} numbers={stats.last} />}
+          </div>
+        )}
+      </aside>
+      <div className="content">
+      <header className="topbar">
+        <Logo />
+        <span>
+          Olá, <b>{user.username}</b>
+        </span>
+        <button className="plan" onClick={() => setTab('Plano')}>
+          {user.full ? '⭐ Completo' : 'Grátis: ver planos'}
+        </button>
+        <button className="secondary" onClick={logout}>
+          Sair
+        </button>
+      </header>
       <main>
         {games && !['Plano', 'Conta'].includes(tab) && (
           <div className="games">
@@ -194,6 +233,7 @@ export default function App() {
         {tab === 'Conta' && <Account onLogout={logout} />}
         {ready && tab === 'Administração' && <Admin key={gameId} game={game} reload={() => reload(gameId)} />}
       </main>
-    </>
+      </div>
+      </div>
   )
 }

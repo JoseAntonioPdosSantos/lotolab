@@ -1,5 +1,5 @@
 import { pad } from './api'
-import { Balls, numbersOf } from './ui'
+import { Balls, columns, numbersOf } from './ui'
 
 const list = (a) => a.map(pad).join(' ')
 
@@ -87,7 +87,7 @@ export default function Rules({ game, rules, stats, onChange }) {
       <div className="rule wide">
         <b>Seus números</b>
         <small>Toque: verde entra sempre, riscado nunca entra, toque de novo para liberar.</small>
-        <Balls numbers={numbersOf(game)} kind={state} onPick={toggle} />
+        <Balls numbers={numbersOf(game)} kind={state} onPick={toggle} className="volante" cols={columns(game.n)} />
       </div>
     </div>
   )

@@ -12,7 +12,19 @@ docker compose up -d --build
 docker compose logs lotolab   # mostra a senha do primeiro acesso
 ```
 
-Acesse http://localhost:8080.
+Acesse http://localhost:2000.
+
+## Acesso pela internet (túnel)
+
+Defina `SECURE_COOKIE=true` no arquivo `.env` e suba com o túnel:
+
+```sh
+docker compose --profile tunel up -d --build
+docker compose logs tunel | grep trycloudflare.com
+```
+
+O endereço é temporário e muda quando o túnel reinicia. Quem tiver o link chega à
+tela de login, então use senhas fortes. Para desligar: `docker compose stop tunel`.
 
 ## Rodando sem Docker
 
@@ -31,7 +43,7 @@ Troque em **Conta** e crie as contas das outras pessoas em **Administração**.
 
 | Variável | Padrão | Descrição |
 |---|---|---|
-| `ADDR` | `127.0.0.1:8080` | endereço do servidor |
+| `ADDR` | `127.0.0.1:2000` | endereço do servidor |
 | `DB_PATH` | `lotolab.db` | arquivo do banco SQLite |
 | `ADMIN_USER` / `ADMIN_PASSWORD` | `admin` / gerada | primeiro administrador |
 | `AUTO_SYNC` | `true` | busca resultados na Caixa a cada hora |
@@ -51,7 +63,7 @@ o rateio do concurso.
 ## Desenvolvimento
 
 ```sh
-go run .                     # API em :8080
+go run .                     # API em :2000
 cd web && npm run dev        # interface com recarga automática
 make test
 ```

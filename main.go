@@ -57,7 +57,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	addr := env("ADDR", "127.0.0.1:8080")
+	addr := env("ADDR", "127.0.0.1:2000")
 	server := &http.Server{
 		Addr:              addr,
 		Handler:           app.NewServer(store, static, env("SECURE_COOKIE", "false") == "true").Handler(),

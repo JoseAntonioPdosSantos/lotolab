@@ -4,12 +4,22 @@ services:
     restart: unless-stopped
     ports:
       # Para liberar na rede local, defina BIND=0.0.0.0 no arquivo .env
-      - "${BIND:-127.0.0.1}:8080:8080"
+      - "${BIND:-127.0.0.1}:2000:2000"
     environment:
       ADMIN_USER: ${ADMIN_USER:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      SECURE_COOKIE: ${SECURE_COOKIE:-false}
     volumes:
       - dados:/data
+
+  # Endereço público temporário com HTTPS: docker compose --profile tunel up -d
+  tunel:
+    image: cloudflare/cloudflared:latest
+    profiles: [tunel]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --url http://lotolab:2000
+    depends_on:
+      - lotolab
 
 volumes:
   dados:

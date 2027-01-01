@@ -16,7 +16,7 @@ RUN CGO_ENABLED=0 go build -trimpath -o /out/lotolab . && mkdir /out/data
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/lotolab /lotolab
 COPY --from=build --chown=nonroot:nonroot /out/data /data
-ENV ADDR=0.0.0.0:8080 DB_PATH=/data/lotolab.db
+ENV ADDR=0.0.0.0:2000 DB_PATH=/data/lotolab.db
 VOLUME /data
-EXPOSE 8080
+EXPOSE 2000
 ENTRYPOINT ["/lotolab"]

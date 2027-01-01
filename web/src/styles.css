@@ -126,7 +126,6 @@ input, select { background: var(--deep); color: var(--ink); border: 2px solid va
 
 aside { background: linear-gradient(#a30f2b, #5c0718); border-right: 4px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 8px; padding: 0; font-size: 2rem; color: var(--brand); text-shadow: 0 3px 0 var(--deep); }
-.brand .logo { width: 56px; height: 56px; }
 nav button { background: transparent; color: var(--ink); box-shadow: none; }
 nav button.active { background: linear-gradient(#fff08a, #ffc21a 55%, #f08c00); color: #5a1a00; }
 
@@ -161,15 +160,12 @@ nav button.active { background: linear-gradient(#fff08a, #ffc21a 55%, #f08c00); 
 @keyframes glow-text { 50% { text-shadow: 0 0 14px #ffd54a; } }
 
 .cover { text-align: center; }
-.cover .logo { width: 190px; height: 190px; margin-bottom: 12px; }
 .cover .volante { display: none; }
 
 @media (max-width: 760px) {
   aside { border-right: 0; border-bottom: 4px solid var(--line); }
-  .brand .logo { width: 36px; height: 36px; }
   .brand { font-size: 1.5rem; }
   .cover { display: block; }
-  .cover .logo { width: 120px; height: 120px; }
 }
 
 /* v2: plataforma de jogo. Lobby escuro, ações em verde, máquina em vermelho e ouro. */
@@ -239,9 +235,7 @@ button.more, button.more:active:not(:disabled) { position: fixed; z-index: 4; bo
 .more span:last-of-type { animation-delay: .15s; }
 @keyframes down { 50% { translate: 0 6px; opacity: .35; } }
 @media (max-width: 760px) { button.more, button.more:active:not(:disabled) { left: 50%; bottom: 82px; } }
-.wordmark { font: 1.9rem/1 'Lilita One', sans-serif; letter-spacing: .02em; background: linear-gradient(#fffbe0 20%, #ffc928 55%, #e07b00); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 3px 0 #6b2d00); }
 .brand { text-shadow: none; }
-.cover .wordmark { display: block; font-size: 3.4rem; }
 .topbar .logo { display: none; width: 34px; height: 34px; }
 @media (max-width: 760px) { .topbar .logo { display: block; } }
 
@@ -262,3 +256,8 @@ button.more, button.more:active:not(:disabled) { position: fixed; z-index: 4; bo
 .reels.many .reel span { font-size: 1.5rem; }
 @media (max-width: 760px) { .slips.wide { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) { button.more, button.more:active:not(:disabled) { bottom: 76px; padding: 2px 16px 8px; font-size: .85rem; } .more span { width: 10px; height: 10px; } }
+
+.brand .logo { width: 100%; max-width: 190px; height: auto; }
+.brand { justify-content: center; }
+.cover .logo { width: 100%; max-width: 380px; height: auto; }
+@media (max-width: 760px) { .cover .logo { max-width: 240px; } }

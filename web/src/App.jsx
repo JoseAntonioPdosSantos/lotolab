@@ -21,7 +21,6 @@ function Login({ config, onLogin }) {
     <main className="login">
       <div className="cover">
         <Logo />
-        <strong className="wordmark">LOTOLAB</strong>
       </div>
       <Card title={signup ? 'Criar conta' : 'Entrar'}>
         <form onSubmit={submit} key={String(signup)}>
@@ -166,7 +165,6 @@ export default function App() {
       <aside>
         <div className="brand">
           <Logo />
-          <span className="wordmark">LOTOLAB</span>
         </div>
         <nav>
           {tabs.map((t) => (
@@ -196,7 +194,7 @@ export default function App() {
       </aside>
       <div className="content">
       <header className="topbar">
-        <Logo />
+        <Logo compact />
         <span>
           Olá, <b>{user.username}</b>
         </span>

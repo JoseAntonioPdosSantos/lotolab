@@ -3,6 +3,7 @@ web/dist/*
 !web/dist/.gitkeep
 *.db
 *.db-*
-.env
+.env*
+*~
 backups/
 /lotolab

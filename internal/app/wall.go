@@ -81,23 +81,25 @@ func (s *Store) HidePost(ticket int64) error {
 
 // Post é um jogo no mural. Não leva valor em dinheiro nem identifica quem não quis aparecer.
 type Post struct {
-	ID      int64  `json:"id"`
-	Game    string `json:"game"`
-	Name    string `json:"name"`
-	Min     int    `json:"min"`
-	N       int    `json:"n"`
-	Contest int    `json:"contest"`
-	Date    string `json:"date"`
-	SavedAt int64  `json:"savedAt"` // prova de que foi antes do sorteio
-	Numbers []int  `json:"numbers"`
-	Matched []int  `json:"matched"`
-	Hits    int    `json:"hits"`
-	Won     bool   `json:"won"`    // o jogo ficou em uma faixa premiada
-	Author  string `json:"author"` // vazio: anônimo
-	Photo   bool   `json:"photo"`
-	Mine    bool   `json:"mine"`
-	Checked int    `json:"checked"` // jogos conferidos na plataforma nesse concurso
-	Prized  int    `json:"prized"`  // quantos deles ficaram em faixa premiada
+	ID        int64          `json:"id"`
+	Game      string         `json:"game"`
+	Name      string         `json:"name"`
+	Min       int            `json:"min"`
+	N         int            `json:"n"`
+	Contest   int            `json:"contest"`
+	Date      string         `json:"date"`
+	SavedAt   int64          `json:"savedAt"` // prova de que foi antes do sorteio
+	Numbers   []int          `json:"numbers"`
+	Matched   []int          `json:"matched"`
+	Hits      int            `json:"hits"`
+	Won       bool           `json:"won"`    // o jogo ficou em uma faixa premiada
+	Author    string         `json:"author"` // vazio: anônimo
+	Photo     bool           `json:"photo"`
+	Mine      bool           `json:"mine"`
+	Reactions map[string]int `json:"reactions"` // tipo → quantas pessoas
+	Reacted   []string       `json:"reacted"`   // o que quem está vendo marcou
+	Checked   int            `json:"checked"`   // jogos conferidos na plataforma nesse concurso
+	Prized    int            `json:"prized"`    // quantos deles ficaram em faixa premiada
 }
 
 // Wall lista os jogos publicados, do sorteio mais recente para o mais antigo. viewer zero é um visitante.
@@ -174,6 +176,9 @@ func (s *Server) Wall(viewer int64) ([]Post, error) {
 			totals[key] = total
 		}
 		p.Checked, p.Prized = total[0], total[1]
+		if p.Reactions, p.Reacted, err = s.store.reactions(p.ID, viewer); err != nil {
+			return nil, err
+		}
 		out = append(out, p.Post)
 	}
 	return out, nil

@@ -5,11 +5,17 @@ import { Card, Slip, useAction } from './ui'
 const when = (seconds) =>
   new Date(seconds * 1000).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })
 
+const reactions = [
+  ['sorte', '🍀', 'Boa sorte'],
+  ['parabens', '👏', 'Parabéns'],
+  ['quase', '😮', 'Quase!'],
+]
+
 // Wall é o mural público dos jogos publicados. Sem user, quem vê é um visitante.
 export default function Wall({ user }) {
   const [posts, setPosts] = useState(null)
   const [only, setOnly] = useState('')
-  const { message, run } = useAction()
+  const { busy, message, run } = useAction()
   const load = async () => setPosts(await api('/wall'))
   useEffect(() => {
     run(load)
@@ -18,6 +24,11 @@ export default function Wall({ user }) {
     run(async () => {
       if (p.mine) await api(`/bets/${p.id}/private`, { method: 'POST', body: { private: true } })
       else await api('/wall/' + p.id, { method: 'DELETE' })
+      await load()
+    })
+  const react = (p, kind) =>
+    run(async () => {
+      await api(`/wall/${p.id}/react`, { method: 'POST', body: { kind, on: !p.reacted.includes(kind) } })
       await load()
     })
   const names = [...new Map(posts?.map((p) => [p.game, p.name])).entries()]
@@ -74,6 +85,22 @@ export default function Wall({ user }) {
             <small>
               Neste concurso: {p.checked} jogo(s) conferido(s) no lotolab, {p.prized} em faixa premiada.
             </small>
+            <div className="reactions">
+              {reactions.map(([kind, icon, label]) => (
+                <button
+                  key={kind}
+                  className={p.reacted.includes(kind) ? 'reaction on' : 'reaction'}
+                  aria-pressed={p.reacted.includes(kind)}
+                  aria-label={`${label}: ${p.reactions[kind] ?? 0}`}
+                  title={user ? label : 'Entre na sua conta para reagir'}
+                  disabled={!user || p.mine || busy}
+                  onClick={() => react(p, kind)}
+                >
+                  <span aria-hidden="true">{icon}</span> {label}
+                  {p.reactions[kind] > 0 && <b key={p.reactions[kind]}>{p.reactions[kind]}</b>}
+                </button>
+              ))}
+            </div>
             {(p.mine || user?.admin) && (
               <button className="secondary share" onClick={() => remove(p)}>
                 {p.mine ? 'Tornar privado' : 'Remover do mural'}

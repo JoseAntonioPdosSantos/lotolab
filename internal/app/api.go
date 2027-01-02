@@ -163,10 +163,14 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Username, Email, Password string
-		Accept                    bool
+		Accept, Adult             bool
 	}
 	if err := decode(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if !in.Adult {
+		fail(w, http.StatusBadRequest, "o lotolab é só para maiores de 18 anos")
 		return
 	}
 	if !in.Accept {
@@ -397,6 +401,113 @@ func (s *Server) Handler() http.Handler {
 			return nil, errors.New("jogo inválido")
 		}
 		return ok, s.store.DeleteBet(u.ID, id)
+	}))
+
+	m.HandleFunc("GET /api/profile", s.auth(false, func(_ http.ResponseWriter, _ *http.Request, u User) (any, error) {
+		return s.store.Profile(u.ID)
+	}))
+	m.HandleFunc("POST /api/profile", s.auth(false, func(_ http.ResponseWriter, r *http.Request, u User) (any, error) {
+		var p Profile
+		if err := decode(r, &p); err != nil {
+			return nil, err
+		}
+		return ok, s.store.SaveProfile(u, p, s.now())
+	}))
+	m.HandleFunc("GET /api/photo", func(w http.ResponseWriter, r *http.Request) {
+		c, err := r.Cookie(cookieName)
+		if err != nil {
+			fail(w, http.StatusUnauthorized, "faça login")
+			return
+		}
+		u, valid := s.store.SessionUser(c.Value)
+		if !valid {
+			fail(w, http.StatusUnauthorized, "faça login")
+			return
+		}
+		data, err := s.store.Photo(u.ID) // cada um só vê a própria foto
+		if err != nil {
+			fail(w, http.StatusNotFound, "sem foto")
+			return
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Write(data)
+	})
+	m.HandleFunc("PUT /api/photo", s.auth(false, func(w http.ResponseWriter, r *http.Request, u User) (any, error) {
+		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPhotoBytes))
+		if err != nil {
+			return nil, errors.New("envie uma foto JPG ou PNG de até 2 MB")
+		}
+		s.heavy <- struct{}{}
+		defer func() { <-s.heavy }()
+		return ok, s.store.SetPhoto(u.ID, data)
+	}))
+	m.HandleFunc("DELETE /api/photo", s.auth(false, func(_ http.ResponseWriter, _ *http.Request, u User) (any, error) {
+		return ok, s.store.DeletePhoto(u.ID)
+	}))
+	m.HandleFunc("POST /api/users/{id}/unblock", s.auth(true, func(_ http.ResponseWriter, r *http.Request, _ User) (any, error) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			return nil, errors.New("usuário inválido")
+		}
+		return ok, s.store.SetBlocked(id, false)
+	}))
+
+	m.HandleFunc("POST /api/bets/{id}/private", s.auth(false, func(_ http.ResponseWriter, r *http.Request, u User) (any, error) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			return nil, errors.New("jogo inválido")
+		}
+		var in struct{ Private bool }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return ok, s.store.SetPrivate(u.ID, id, in.Private)
+	}))
+	// O mural é público: com sessão, só muda a marcação dos jogos da própria pessoa.
+	m.HandleFunc("GET /api/wall", func(w http.ResponseWriter, r *http.Request) {
+		var viewer int64
+		if c, err := r.Cookie(cookieName); err == nil {
+			if u, valid := s.store.SessionUser(c.Value); valid {
+				viewer = u.ID
+			}
+		}
+		posts, err := s.Wall(viewer)
+		if err != nil {
+			log.Printf("mural: %v", err)
+			fail(w, http.StatusInternalServerError, "não foi possível abrir o mural")
+			return
+		}
+		reply(w, http.StatusOK, posts)
+	})
+	m.HandleFunc("GET /api/wall/{id}/photo", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			fail(w, http.StatusNotFound, "sem foto")
+			return
+		}
+		data, err := s.store.AuthorPhoto(id)
+		if err != nil {
+			fail(w, http.StatusNotFound, "sem foto")
+			return
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Write(data)
+	})
+	m.HandleFunc("DELETE /api/wall/{id}", s.auth(true, func(_ http.ResponseWriter, r *http.Request, _ User) (any, error) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			return nil, errors.New("jogo inválido")
+		}
+		return ok, s.store.HidePost(id)
+	}))
+	m.HandleFunc("POST /api/wall/settings", s.auth(false, func(_ http.ResponseWriter, r *http.Request, u User) (any, error) {
+		var in struct{ Mode, Nickname string }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return ok, s.store.SetWall(u.ID, in.Mode, in.Nickname)
 	}))
 
 	m.HandleFunc("GET /api/summary", s.auth(false, func(_ http.ResponseWriter, _ *http.Request, u User) (any, error) {

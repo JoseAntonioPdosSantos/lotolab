@@ -78,6 +78,12 @@ export default function Admin({ game, reload }) {
       setUsers(await api('/users'))
     })
 
+  const unblock = (u) =>
+    accounts.run(async () => {
+      await api(`/users/${u.id}/unblock`, { method: 'POST' })
+      setUsers(await api('/users'))
+    })
+
   const remove = (u) =>
     accounts.run(async () => {
       if (!window.confirm(`Excluir a conta ${u.username} e todos os jogos dela?`)) return
@@ -136,6 +142,7 @@ export default function Admin({ game, reload }) {
             <b>{u.username}</b>
             <small>
               {u.email} ·{' '}
+              {u.blocked && 'BLOQUEADA (idade) · '}
               {u.admin
                 ? 'administrador'
                 : u.full
@@ -148,6 +155,11 @@ export default function Admin({ game, reload }) {
                 {u.full && (
                   <button className="secondary" onClick={() => setPlan(u, 0)}>
                     Voltar ao grátis
+                  </button>
+                )}
+                {u.blocked && (
+                  <button className="secondary" onClick={() => unblock(u)}>
+                    Desbloquear
                   </button>
                 )}
                 <button className="secondary" onClick={() => remove(u)}>

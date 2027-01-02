@@ -305,6 +305,54 @@ button.more, button.more:active:not(:disabled) { padding: 12px 38px 14px; font-s
 @keyframes more-beat { 0%, 100% { scale: 1; box-shadow: 0 5px 0 #8a4200, 0 0 18px #ffd54a99; } 50% { scale: 1.09; box-shadow: 0 5px 0 #8a4200, 0 0 44px 10px #ffd54acc; } }
 @media (max-width: 760px) { button.more, button.more:active:not(:disabled) { padding: 8px 28px 10px; font-size: 1.25rem; } .more span { width: 12px; height: 12px; } }
 @media (prefers-reduced-motion: reduce) { button.more { animation: none; } }
-/* Fica no canto para não cobrir o Girar. */
-button.more, button.more:active:not(:disabled) { left: auto; right: 24px; translate: none; transform: none; }
-@media (max-width: 760px) { button.more, button.more:active:not(:disabled) { left: auto; right: 8px; bottom: 82px; width: 112px; white-space: normal; line-height: 1.1; padding: 8px 6px 10px; font-size: 1.1rem; border-radius: 22px; } }
+button.more.covering { visibility: hidden; }
+
+/* Perfil. */
+.avatar { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; object-fit: cover; border: 2px solid var(--gold); background: var(--deep); color: var(--gold); font-weight: 700; flex: none; }
+.avatar.large { width: 96px; height: 96px; font-size: 2.4rem; }
+.topbar > .who, .topbar > .who:active:not(:disabled) { margin-right: auto; display: flex; align-items: center; gap: 8px; padding: 0; background: none; border: 0; box-shadow: none; color: var(--ink); font-family: 'Bricolage Grotesque Variable', sans-serif; font-weight: 500; min-width: 0; }
+.upload { cursor: pointer; padding: 8px 16px; border-radius: 999px; background: #2a1a55; box-shadow: 0 3px 0 #120a2a; position: relative; }
+.upload input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.upload:focus-within { outline: 3px solid #fff; outline-offset: 2px; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-top: 12px; }
+.fields label { display: grid; gap: 4px; }
+.fields button { justify-self: start; align-self: end; }
+@media (max-width: 480px) { .topbar > .who span:not(.avatar) { display: none; } }
+
+/* Mesa de cassino: fichas, letreiro e visores. */
+button.chip, button.chip:active:not(:disabled) { width: 40px; height: 40px; flex: none; display: grid; place-items: center; padding: 0 0 3px; border: 0; border-radius: 50%; font: 1.6rem/1 'Lilita One', sans-serif; color: #7a0a1f; text-shadow: none; background: radial-gradient(circle, #fffdf2 0 47%, var(--gold) 48% 55%, transparent 56%), repeating-conic-gradient(#fff 0 18deg, #d3173a 18deg 60deg); box-shadow: 0 4px 0 #3a0310, 0 0 12px #ffd54a88; }
+button.chip:hover:not(:disabled) { rotate: 30deg; }
+button.chip:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 #3a0310; }
+button.chip:disabled { opacity: .4; box-shadow: none; }
+.stepper small { font: 1rem 'Lilita One', sans-serif; letter-spacing: .08em; text-transform: uppercase; text-shadow: 0 2px 0 #3a0310; }
+.stepper .window { display: inline-block; min-width: 46px; padding: 2px 8px; border-radius: 10px; border: 2px solid var(--gold); background: linear-gradient(#c9b787, #fffdf2 30% 70%, #c9b787); color: #b50f2c; font: 1.7rem/1.35 'Lilita One', sans-serif; box-shadow: inset 0 0 8px #0005, 0 0 14px #ffd54a66; animation: land .35s cubic-bezier(.2, 1.8, .4, 1); }
+.stepper .window.cost { font-size: 1.25rem; line-height: 1.7; }
+.pager { gap: 14px; margin: 4px 0; }
+.pager button.chip { width: 52px; height: 52px; font-size: 2.3rem; }
+.pager button.arrow { animation: chip-call 1.6s ease-in-out infinite; }
+.pager button.next { animation-delay: .8s; }
+@keyframes chip-call { 50% { box-shadow: 0 4px 0 #3a0310, 0 0 26px 7px #ffd54acc; scale: 1.08; } }
+.marquee { display: flex; align-items: baseline; justify-content: center; gap: 8px; min-width: 170px; padding: 4px 16px; border-radius: 999px; background: var(--deep); border: 4px dotted var(--gold); box-shadow: 0 0 0 3px #8a4200, 0 0 22px #ffd54a88; animation: marquee 1s steps(2) infinite; }
+.marquee small { font: 1.05rem 'Lilita One', sans-serif; text-transform: uppercase; color: var(--ink); }
+.marquee b { display: inline-block; font: 2rem/1.1 'Lilita One', sans-serif; color: var(--gold); text-shadow: 0 0 12px #ffd54a; animation: land .35s cubic-bezier(.2, 1.8, .4, 1); }
+@keyframes marquee { 50% { border-color: #fff6b0; } }
+@media (max-width: 760px) { .stepper div { gap: 4px; } .stepper button.chip { width: 34px; height: 34px; font-size: 1.35rem; } .stepper .window { min-width: 36px; padding: 2px 4px; font-size: 1.4rem; } .stepper .window.cost { font-size: 1.05rem; } .pager button.chip { width: 46px; height: 46px; } .marquee { min-width: 140px; } }
+@media (prefers-reduced-motion: reduce) { .pager button.arrow, .marquee, .marquee b, .stepper .window { animation: none; } }
+@media (max-width: 360px) { .controls { gap: 2px; } button.spin { width: 82px; height: 82px; font-size: 1.35rem; } .stepper div { gap: 2px; } .stepper button.chip { width: 28px; height: 28px; font-size: 1.1rem; } .stepper .window { min-width: 28px; font-size: 1.15rem; } .stepper .window.cost { font-size: .85rem; padding: 2px; } .pager { gap: 6px; } .marquee { min-width: 0; padding: 4px 10px; } }
+
+/* Mural. */
+.wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+.post { display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: 18px; background: var(--sheet); border: 2px solid var(--line); }
+.post.won { border-color: var(--gold); box-shadow: 0 0 22px #ffd54a66; }
+.post header { display: flex; align-items: center; gap: 10px; }
+.post header small { display: block; }
+.post strong { font: 400 1.5rem 'Lilita One', sans-serif; color: var(--gold); display: flex; align-items: center; gap: 8px; }
+.post em { font: 600 .75rem 'Bricolage Grotesque Variable', sans-serif; padding: 2px 10px; border-radius: 99px; background: var(--go); color: #032b14; }
+button.share { font-size: .95rem; padding: 6px 12px; margin-top: auto; width: 100%; }
+
+.visitor { max-width: 1180px; margin: 0 auto; padding: 16px; }
+.visitor > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.visitor > header .logo { width: 150px; height: auto; }
+.trust { padding: 10px 14px; border-radius: 12px; border: 2px solid var(--go); background: #0b3a22; }
+.choices { display: grid; gap: 8px; justify-items: start; }
+.choices .nickname { display: grid; gap: 4px; }

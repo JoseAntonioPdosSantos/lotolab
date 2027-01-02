@@ -6,24 +6,71 @@ import Backtest from './Backtest'
 import Bets from './Bets'
 import Generator from './Generator'
 import Logo from './Logo'
+import Profile, { Avatar } from './Profile'
 import Summary from './Summary'
+import Wall from './Wall'
 import { Balls, Card, Slip, useAction } from './ui'
 
 function Login({ config, onLogin }) {
-  const [signup, setSignup] = useState(false)
+  const [step, setStep] = useState('login') // 'login', 'idade' ou 'cadastro'
+  const signup = step === 'cadastro'
+  const [refused, setRefused] = useState(false)
+  // O endereço /#mural abre o mural direto, para poder compartilhar.
+  const [wall, setWall] = useState(() => location.hash === '#mural')
   const { busy, message, run } = useAction()
   const submit = (e) => {
     e.preventDefault()
     const body = Object.fromEntries(new FormData(e.target))
-    if (signup) body.accept = body.accept === 'on'
-    run(async () => onLogin(await api(signup ? '/signup' : '/login', { method: 'POST', body })))
+    if (signup) Object.assign(body, { accept: body.accept === 'on', adult: true })
+    run(async () => {
+      await api(signup ? '/signup' : '/login', { method: 'POST', body })
+      await onLogin(signup)
+    })
   }
+  const showWall = (open) => {
+    history.replaceState(null, '', open ? '#mural' : location.pathname)
+    setWall(open)
+  }
+  if (wall)
+    return (
+      <main className="visitor">
+        <header>
+          <Logo />
+          <button onClick={() => showWall(false)}>Entrar ou criar conta</button>
+        </header>
+        <Wall />
+      </main>
+    )
   return (
     <main className="login">
       <div className="cover">
         <Logo />
       </div>
+      {step === 'idade' ? (
+        <Card title="Antes de começar">
+          <p>
+            <b>Você tem 18 anos ou mais?</b>
+          </p>
+          <div className="row">
+            <button onClick={() => setStep('cadastro')}>Sim, tenho 18 anos ou mais</button>
+            <button
+              className="secondary"
+              onClick={() => {
+                setRefused(true)
+                setStep('login')
+              }}
+            >
+              Não tenho
+            </button>
+          </div>
+        </Card>
+      ) : (
       <Card title={signup ? 'Criar conta' : 'Entrar'}>
+        {refused && (
+          <p className="message" role="alert">
+            O lotolab é só para maiores de 18 anos, como tudo o que envolve loteria. Volte quando completar a idade. 💛
+          </p>
+        )}
         <form onSubmit={submit} key={String(signup)}>
           <input
             name="username"
@@ -43,19 +90,29 @@ function Login({ config, onLogin }) {
           />
           {signup && (
             <label className="terms">
-              <input name="accept" type="checkbox" required /> Aceito que meu usuário, e-mail e jogos sejam guardados para
-              usar a plataforma. O lotolab não tem vínculo com a Caixa, não recebe apostas e não promete prêmios.
+              <input name="accept" type="checkbox" required /> Aceito que meu usuário, e-mail e jogos e os dados de perfil que eu
+              informar sejam guardados para usar a plataforma. O lotolab não tem vínculo com a Caixa, não recebe apostas e não promete prêmios.
             </label>
           )}
           <button disabled={busy}>{signup ? 'Criar conta grátis' : 'Entrar'}</button>
         </form>
         {config.signup && (
-          <button className="secondary link" onClick={() => setSignup(!signup)}>
+          <button
+            className="secondary link"
+            onClick={() => {
+              setRefused(false)
+              setStep(signup ? 'login' : 'idade')
+            }}
+          >
             {signup ? 'Já tenho conta' : 'Criar conta'}
           </button>
         )}
+        <button className="secondary link" onClick={() => showWall(true)}>
+          🏆 Ver o mural da sorte
+        </button>
         {message && <p className="message">{message}</p>}
       </Card>
+      )}
     </main>
   )
 }
@@ -126,6 +183,7 @@ export default function App() {
   const [tab, setTab] = useState('Gerador')
   const [config, setConfig] = useState({})
   const [summary, setSummary] = useState([])
+  const [welcome, setWelcome] = useState(false) // acabou de criar a conta
 
   useEffect(() => {
     api('/config').then(setConfig, () => {})
@@ -155,11 +213,20 @@ export default function App() {
     setLoaded({})
     setAllRules({})
     setSummary([])
+    setWelcome(false)
     setTab('Gerador')
   }
 
   if (user === undefined) return null
-  if (!user) return <Login config={config} onLogin={() => api('/me').then(setUser)} />
+  if (!user) {
+    const enter = async (isNew) => {
+      const me = await api('/me')
+      setWelcome(isNew)
+      if (isNew) setTab('Perfil')
+      setUser(me)
+    }
+    return <Login config={config} onLogin={enter} />
+  }
   const game = games?.find((g) => g.id === gameId)
   const stats = loaded[gameId]
   const rules = allRules[gameId]
@@ -167,8 +234,8 @@ export default function App() {
   const ready = game && stats && rules
   const key = gameId + (game?.lastNumber ?? '')
 
-  const icons = { Gerador: '🎰', 'Meus jogos': '🎟️', Análises: '📊', 'Testar regra': '🧪', Plano: '⭐', Conta: '👤', Administração: '⚙️' }
-  const tabs = ['Gerador', 'Meus jogos', 'Análises', 'Testar regra', 'Plano', 'Conta', ...(user.admin ? ['Administração'] : [])]
+  const icons = { Gerador: '🎰', 'Meus jogos': '🎟️', Análises: '📊', 'Testar regra': '🧪', Plano: '⭐', Mural: '🏆', Perfil: '👤', Administração: '⚙️' }
+  const tabs = ['Gerador', 'Meus jogos', 'Mural', 'Análises', 'Testar regra', 'Plano', 'Perfil', ...(user.admin ? ['Administração'] : [])]
   return (
       <div className="shell">
       <aside>
@@ -205,9 +272,12 @@ export default function App() {
       <div className="content">
       <header className="topbar">
         <Logo compact />
-        <span>
-          Olá, <b>{user.username}</b>
-        </span>
+        <button className="who" onClick={() => setTab('Perfil')} title="Meu perfil">
+          <Avatar user={user} />
+          <span>
+            Olá, <b>{user.username}</b>
+          </span>
+        </button>
         <button className="plan" onClick={() => setTab('Plano')}>
           {user.full ? '⭐ Completo' : 'Grátis: ver planos'}
         </button>
@@ -216,7 +286,7 @@ export default function App() {
         </button>
       </header>
       <main>
-        {games && !['Plano', 'Conta'].includes(tab) && (
+        {games && !['Mural', 'Plano', 'Perfil'].includes(tab) && (
           <div className="games">
             {games.map((g) => (
               <button key={g.id} className={g.id === gameId ? 'active' : ''} onClick={() => setGameId(g.id)}>
@@ -241,7 +311,8 @@ export default function App() {
         {tab === 'Meus jogos' && (
           <Summary list={summary} current={gameId} user={user} config={config} onPick={setGameId} onUser={refreshUser} />
         )}
-        {ready && tab === 'Meus jogos' && <Bets key={key} game={game} onSeen={loadSummary} />}
+        {ready && tab === 'Meus jogos' && <Bets key={key} game={game} user={user} onSeen={loadSummary} />}
+        {tab === 'Mural' && <Wall user={user} />}
         {ready && tab === 'Análises' && <Analysis game={game} stats={stats} />}
         {ready && tab === 'Testar regra' &&
           (user.full ? (
@@ -250,7 +321,20 @@ export default function App() {
             <Plan user={user} config={config} />
           ))}
         {tab === 'Plano' && <Plan user={user} config={config} />}
-        {tab === 'Conta' && <Account onLogout={logout} />}
+        {tab === 'Perfil' && (
+          <>
+            <Profile
+              user={user}
+              welcome={welcome}
+              onUser={refreshUser}
+              onSkip={() => {
+                setWelcome(false)
+                setTab('Gerador')
+              }}
+            />
+            <Account onLogout={logout} />
+          </>
+        )}
         {ready && tab === 'Administração' && <Admin key={gameId} game={game} reload={() => reload(gameId)} />}
       </main>
       </div>

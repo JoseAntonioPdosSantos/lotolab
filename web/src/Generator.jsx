@@ -46,9 +46,19 @@ export default function Generator({ game, user, config, stats, rules, setRules, 
   // As setas aparecem enquanto os jogos ainda estão abaixo da tela.
   const list = useRef(null)
   const [below, setBelow] = useState(false)
+  // O botão fica no meio da tela, mas nunca em cima do Girar.
+  const spin = useRef(null)
+  const more = useRef(null)
+  const [covering, setCovering] = useState(false)
   useEffect(() => {
     if (!ready) return setBelow(false)
-    const check = () => setBelow(list.current?.getBoundingClientRect().top > innerHeight - 160)
+    const check = () => {
+      setBelow(list.current?.getBoundingClientRect().top > innerHeight - 160)
+      const button = more.current
+      if (!button) return
+      const girar = spin.current.getBoundingClientRect()
+      setCovering(girar.bottom > button.offsetTop && girar.top < button.offsetTop + button.offsetHeight)
+    }
     check()
     addEventListener('scroll', check, { passive: true })
     addEventListener('resize', check)
@@ -56,7 +66,15 @@ export default function Generator({ game, user, config, stats, rules, setRules, 
       removeEventListener('scroll', check)
       removeEventListener('resize', check)
     }
-  }, [ready, result])
+  }, [ready, result, below])
+  // Depois de cada giro (e do aviso fechado), sobe a tela o bastante para o Girar ficar acima do botão.
+  const lifted = useRef(null)
+  useEffect(() => {
+    if (!ready || dialog || !below || lifted.current === result || !more.current) return
+    lifted.current = result
+    const hidden = spin.current.getBoundingClientRect().bottom + 16 - more.current.offsetTop
+    if (hidden > 0) scrollBy({ top: hidden, behavior: 'smooth' })
+  }, [ready, dialog, below, result])
   const step = (d) => setShown((i) => (i + d + result.games.length) % result.games.length)
   const save = () =>
     run(
@@ -96,13 +114,21 @@ export default function Generator({ game, user, config, stats, rules, setRules, 
         <Machine game={game} numbers={current ?? stats.last} spinning={spinning} stopped={stopped} caption={caption} />
         <div className="pager">
           {ready && (
-            <button className="secondary" onClick={() => step(-1)} aria-label="Jogo anterior">
+            <button className="chip arrow" onClick={() => step(-1)} aria-label="Jogo anterior">
               ‹
             </button>
           )}
-          <span>{spinning ? '\u00a0' : caption}</span>
+          {ready ? (
+            <span className="marquee" aria-label={caption}>
+              <small>Jogo</small>
+              <b key={shown}>{shown + 1}</b>
+              <small>de {result.games.length}</small>
+            </span>
+          ) : (
+            <span>{spinning ? '\u00a0' : caption}</span>
+          )}
           {ready && (
-            <button className="secondary" onClick={() => step(1)} aria-label="Próximo jogo">
+            <button className="chip arrow next" onClick={() => step(1)} aria-label="Próximo jogo">
               ›
             </button>
           )}
@@ -111,21 +137,25 @@ export default function Generator({ game, user, config, stats, rules, setRules, 
           <div className="stepper">
             <small>Jogos</small>
             <div>
-              <button className="secondary" onClick={() => setGames(games - 1)} aria-label="Menos um jogo">
+              <button className="chip" onClick={() => setGames(games - 1)} disabled={games <= 1} aria-label="Menos um jogo">
                 −
               </button>
-              <b>{games}</b>
-              <button className="secondary" onClick={() => setGames(games + 1)} aria-label="Mais um jogo">
+              <b className="window" key={games}>
+                {games}
+              </b>
+              <button className="chip" onClick={() => setGames(games + 1)} disabled={games >= max} aria-label="Mais um jogo">
                 +
               </button>
             </div>
           </div>
-          <button className="spin" onClick={generate} disabled={busy} aria-label="Gerar jogos">
+          <button ref={spin} className="spin" onClick={generate} disabled={busy} aria-label="Gerar jogos">
             Girar
           </button>
           <div className="stepper">
             <small>Custo</small>
-            <b>{money(games * game.price)}</b>
+            <b className="window cost" key={games}>
+              {money(games * game.price)}
+            </b>
           </div>
         </div>
         {!result && message && <p className="message">{message}</p>}
@@ -141,7 +171,7 @@ export default function Generator({ game, user, config, stats, rules, setRules, 
         </p>
       )}
       {below && (
-        <button className="more" onClick={() => list.current.scrollIntoView({ behavior: 'smooth' })}>
+        <button ref={more} className={covering ? 'more covering' : 'more'} onClick={() => list.current.scrollIntoView({ behavior: 'smooth' })}>
           Ver seus jogos
           <span aria-hidden="true" />
           <span aria-hidden="true" />

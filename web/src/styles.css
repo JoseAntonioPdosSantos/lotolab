@@ -277,3 +277,34 @@ button.more, button.more:active:not(:disabled) { position: fixed; z-index: 4; bo
   .logo, .logo-orbit, .logo-gem, .logo-ruby, .logo-sweep { animation: none; }
   .logo-sweep, .logo-orbit { display: none; }
 }
+
+/* Janelas de aviso e explicação. */
+.modal { width: min(520px, calc(100vw - 24px)); max-height: calc(100vh - 24px); padding: 0; color: var(--ink); background: var(--sheet); border: 3px solid var(--gold); border-radius: 22px; box-shadow: 0 0 40px #ffd54a66; }
+.modal::backdrop { background: #05020ccc; }
+.modal > div { padding: 22px; text-align: left; }
+.modal h2 { font-size: 1.6rem; }
+.modal li { margin-bottom: 6px; }
+.modal form { margin-top: 16px; text-align: center; }
+.modal form button { font-size: 1.25rem; padding: 10px 40px; }
+button.info { width: 24px; height: 24px; padding: 0; border-radius: 50%; vertical-align: middle; font: italic 700 15px Georgia, serif; color: #3a0e00; background: var(--gold); box-shadow: 0 0 10px #ffd54a99; }
+
+/* Meus jogos: resumo e dezenas sorteadas. */
+.summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-bottom: 10px; }
+.summary button { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 12px 14px; border-radius: 14px; color: var(--ink); background: var(--deep); border: 2px solid var(--line); box-shadow: none; font-family: 'Bricolage Grotesque Variable', sans-serif; font-size: .9rem; font-weight: 500; }
+.summary button b { font: 1.2rem 'Lilita One', sans-serif; display: flex; justify-content: space-between; gap: 6px; }
+.summary button.current { border-color: #fff; }
+.summary button.won { border-color: var(--gold); box-shadow: 0 0 16px #ffd54a88; }
+.summary em { font-style: normal; font-size: .8rem; padding: 0 8px; border-radius: 99px; background: var(--go); color: #032b14; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--go); box-shadow: 0 0 8px var(--go); }
+.drawing { margin-bottom: 8px; }
+
+/* Botão que leva aos jogos gerados. */
+button.more, button.more:active:not(:disabled) { padding: 12px 38px 14px; font-size: 1.6rem; color: #3a0e00; background: linear-gradient(110deg, #ffb800 20%, #fff7b0 45%, #ffb800 70%) 0 0 / 250% 100%; border: 3px solid #fff; border-radius: 30px; animation: more-shine 2s linear infinite, more-beat 1.2s ease-in-out infinite; }
+.more span { width: 16px; height: 16px; border-color: #3a0e00; }
+@keyframes more-shine { to { background-position: -250% 0; } }
+@keyframes more-beat { 0%, 100% { scale: 1; box-shadow: 0 5px 0 #8a4200, 0 0 18px #ffd54a99; } 50% { scale: 1.09; box-shadow: 0 5px 0 #8a4200, 0 0 44px 10px #ffd54acc; } }
+@media (max-width: 760px) { button.more, button.more:active:not(:disabled) { padding: 8px 28px 10px; font-size: 1.25rem; } .more span { width: 12px; height: 12px; } }
+@media (prefers-reduced-motion: reduce) { button.more { animation: none; } }
+/* Fica no canto para não cobrir o Girar. */
+button.more, button.more:active:not(:disabled) { left: auto; right: 24px; translate: none; transform: none; }
+@media (max-width: 760px) { button.more, button.more:active:not(:disabled) { left: auto; right: 8px; bottom: 82px; width: 112px; white-space: normal; line-height: 1.1; padding: 8px 6px 10px; font-size: 1.1rem; border-radius: 22px; } }

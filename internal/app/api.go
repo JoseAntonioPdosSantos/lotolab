@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -30,6 +31,8 @@ type Options struct {
 	Price        string // texto exibido, como "R$ 9,90"
 	PixKey       string
 	Contact      string
+	CutoffHour   int        // hora de Brasília em que o salvamento fecha no dia do sorteio; zero usa 19
+	Mail         MailSender // nulo desliga os avisos por e-mail
 }
 
 type Server struct {
@@ -40,6 +43,7 @@ type Server struct {
 	mu    sync.Mutex
 	fails map[string]attempt
 	heavy chan struct{} // limita cálculos pesados simultâneos
+	now   func() time.Time
 }
 
 type attempt struct {
@@ -49,7 +53,7 @@ type attempt struct {
 
 func NewServer(store *Store, static fs.FS, opt Options) *Server {
 	return &Server{store: store, static: static, opt: opt,
-		fails: map[string]attempt{}, heavy: make(chan struct{}, 2)}
+		fails: map[string]attempt{}, heavy: make(chan struct{}, 2), now: time.Now}
 }
 
 type handler func(w http.ResponseWriter, r *http.Request, u User) (any, error)
@@ -212,7 +216,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /api/signup", s.signup)
 	m.HandleFunc("GET /api/config", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, http.StatusOK, map[string]any{"signup": s.opt.Signup, "price": s.opt.Price,
-			"pixKey": s.opt.PixKey, "contact": s.opt.Contact, "freeGames": freeGames})
+			"pixKey": s.opt.PixKey, "contact": s.opt.Contact, "freeGames": freeGames, "mail": s.opt.Mail != nil})
 	})
 	m.HandleFunc("POST /api/logout", s.auth(false, func(w http.ResponseWriter, r *http.Request, _ User) (any, error) {
 		if c, err := r.Cookie(cookieName); err == nil {
@@ -240,6 +244,8 @@ func (s *Server) Handler() http.Handler {
 			*loto.Game
 			LastNumber int    `json:"lastNumber"`
 			LastDate   string `json:"lastDate"`
+			NextDate   string `json:"nextDate,omitempty"` // data do próximo sorteio, se conhecida
+			NextClosed bool   `json:"nextClosed"`         // não aceita mais jogos para o próximo
 		}
 		out := []info{}
 		for _, g := range loto.Games {
@@ -249,7 +255,11 @@ func (s *Server) Handler() http.Handler {
 			}
 			if len(draws) > 0 {
 				last := draws[len(draws)-1]
-				out = append(out, info{g, last.Number, last.Date})
+				date, closed, err := s.closing(g, last.Number+1)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, info{g, last.Number, last.Date, date, closed})
 			}
 		}
 		return out, nil
@@ -372,6 +382,13 @@ func (s *Server) Handler() http.Handler {
 				return nil, errors.New("no plano grátis, salve apenas para o próximo concurso")
 			}
 		}
+		date, closed, err := s.closing(g, in.Contest)
+		if err != nil {
+			return nil, err
+		}
+		if closed {
+			return nil, fmt.Errorf("o concurso %d (sorteio em %s) já não aceita jogos; aguarde o resultado ou escolha um concurso posterior", in.Contest, date)
+		}
 		return ok, s.store.SaveBets(u.ID, g, in.Contest, in.Games, limit)
 	}))
 	m.HandleFunc("DELETE /api/bets/{id}", s.auth(false, func(_ http.ResponseWriter, r *http.Request, u User) (any, error) {
@@ -380,6 +397,34 @@ func (s *Server) Handler() http.Handler {
 			return nil, errors.New("jogo inválido")
 		}
 		return ok, s.store.DeleteBet(u.ID, id)
+	}))
+
+	m.HandleFunc("GET /api/summary", s.auth(false, func(_ http.ResponseWriter, _ *http.Request, u User) (any, error) {
+		return s.store.Summary(u.ID)
+	}))
+	m.HandleFunc("POST /api/seen", s.auth(false, func(_ http.ResponseWriter, r *http.Request, u User) (any, error) {
+		var in struct {
+			Game    string
+			Contest int
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		g, err := loto.Find(in.Game)
+		if err != nil {
+			return nil, err
+		}
+		return ok, s.store.MarkSeen(u.ID, g, in.Contest)
+	}))
+	m.HandleFunc("POST /api/notify", s.auth(false, func(_ http.ResponseWriter, r *http.Request, u User) (any, error) {
+		var in struct{ Enabled bool }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return ok, s.store.SetNotify(u.ID, in.Enabled)
+	}))
+	m.HandleFunc("POST /api/warning/hide", s.auth(false, func(_ http.ResponseWriter, _ *http.Request, u User) (any, error) {
+		return ok, s.store.HideWarning(u.ID, s.now().Add(warningPause))
 	}))
 
 	m.HandleFunc("GET /api/users", s.auth(true, func(http.ResponseWriter, *http.Request, User) (any, error) {
@@ -445,7 +490,11 @@ func (s *Server) Handler() http.Handler {
 		if in.Number > last+1 {
 			return nil, errors.New("há concursos faltando antes desse")
 		}
-		return ok, s.store.SaveResults(g, []Result{{in.Number, in.Date, record{in.Sets, in.Prizes}}})
+		if err := s.store.SaveResults(g, []Result{{in.Number, in.Date, record{in.Sets, in.Prizes}}}); err != nil {
+			return nil, err
+		}
+		go s.Notify()
+		return ok, nil
 	}))
 	m.HandleFunc("POST /api/draws/sync", s.auth(true, func(_ http.ResponseWriter, r *http.Request, _ User) (any, error) {
 		g, err := loto.Find(r.URL.Query().Get("game"))
@@ -457,6 +506,7 @@ func (s *Server) Handler() http.Handler {
 			log.Printf("sincronização de %s: %v", g.ID, err)
 			return nil, errors.New("não consegui buscar na Caixa; tente depois ou digite o resultado")
 		}
+		go s.Notify()
 		return map[string]int{"added": n}, nil
 	}))
 	m.HandleFunc("POST /api/draws/import", s.auth(true, func(w http.ResponseWriter, r *http.Request, _ User) (any, error) {
@@ -468,7 +518,11 @@ func (s *Server) Handler() http.Handler {
 		if err != nil {
 			return nil, err
 		}
-		return map[string]int{"imported": len(results)}, s.store.SaveResults(loto.Games[0], results)
+		if err := s.store.SaveResults(loto.Games[0], results); err != nil {
+			return nil, err
+		}
+		go s.Notify()
+		return map[string]int{"imported": len(results)}, nil
 	}))
 
 	m.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { fail(w, http.StatusNotFound, "rota inexistente") })

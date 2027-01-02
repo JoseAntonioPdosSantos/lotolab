@@ -21,6 +21,7 @@ type caixaDraw struct {
 	Data    string   `json:"dataApuracao"`
 	Dezena  []string `json:"listaDezenas"`
 	Segundo []string `json:"listaDezenasSegundoSorteio"`
+	Proximo string   `json:"dataProximoConcurso"`
 	Rateio  []struct {
 		Faixa     int     `json:"faixa"`
 		Descricao string  `json:"descricaoFaixa"`
@@ -89,6 +90,9 @@ func (s *Store) Sync(ctx context.Context, g *loto.Game) (int, error) {
 	}
 	have, err := s.LastNumber(g)
 	if err != nil {
+		return 0, err
+	}
+	if err := s.SetSchedule(g, latest.Numero+1, latest.Proximo); err != nil {
 		return 0, err
 	}
 	added := 0

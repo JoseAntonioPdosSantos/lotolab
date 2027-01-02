@@ -8,6 +8,7 @@ import Generator from './Generator'
 import Logo from './Logo'
 import Profile, { Avatar } from './Profile'
 import Summary from './Summary'
+import { useTheme } from './Theme'
 import Wall from './Wall'
 import { Balls, Card, Slip, useAction } from './ui'
 
@@ -184,6 +185,7 @@ export default function App() {
   const [config, setConfig] = useState({})
   const [summary, setSummary] = useState([])
   const [welcome, setWelcome] = useState(false) // acabou de criar a conta
+  const [theme, setTheme] = useTheme() // fica aqui porque o Gerador é remontado ao trocar de aba
 
   useEffect(() => {
     api('/config').then(setConfig, () => {})
@@ -237,7 +239,7 @@ export default function App() {
   const icons = { Gerador: '🎰', 'Meus jogos': '🎟️', Análises: '📊', 'Testar regra': '🧪', Plano: '⭐', Mural: '🏆', Perfil: '👤', Administração: '⚙️' }
   const tabs = ['Gerador', 'Meus jogos', 'Mural', 'Análises', 'Testar regra', 'Plano', 'Perfil', ...(user.admin ? ['Administração'] : [])]
   return (
-      <div className="shell">
+      <div className={tab !== 'Gerador' ? 'shell' : theme === 'neon' ? 'shell shell-gerador tema-neon' : 'shell shell-gerador'}>
       <aside>
         <div className="brand">
           <Logo />
@@ -306,6 +308,8 @@ export default function App() {
             rules={rules}
             setRules={setRules}
             onUser={refreshUser}
+            theme={theme}
+            onTheme={setTheme}
           />
         )}
         {tab === 'Meus jogos' && (

@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { api, money, pad, pct } from './api'
 import Machine, { reelsFor } from './Machine'
 import Rules from './Rules'
+import { Appearance } from './Theme'
 import { Card, Modal, Slip, useAction } from './ui'
 import { Explain, Warning } from './Notices'
 
 const chance = (v) => (v > 0 && v < 0.1 ? 'menos de 0,1%' : pct(v))
 
-export default function Generator({ game, user, config, stats, rules, setRules, onUser }) {
+export default function Generator({ game, user, config, stats, rules, setRules, onUser, theme, onTheme }) {
   const [result, setResult] = useState(null)
   // Com o próximo concurso fechado, o plano completo já começa no seguinte.
   const [contest, setContest] = useState(game.lastNumber + (game.nextClosed && user.full ? 2 : 1))
@@ -46,10 +47,13 @@ export default function Generator({ game, user, config, stats, rules, setRules, 
   // As setas aparecem enquanto os jogos ainda estão abaixo da tela.
   const list = useRef(null)
   const [below, setBelow] = useState(false)
-  // O botão fica no meio da tela, mas nunca em cima do Girar.
+  // Com as regras fechadas o botão flutua no meio da tela, mas nunca em cima do Girar.
+  // Abertas, ele fica parado abaixo dos painéis, para não cobrir as regras nem a barra de salvar.
   const spin = useRef(null)
   const more = useRef(null)
   const [covering, setCovering] = useState(false)
+  // Só visual: diz se o painel de regras está aberto. Quem abre e fecha é o próprio <details>.
+  const [open, setOpen] = useState(false)
   useEffect(() => {
     if (!ready) return setBelow(false)
     const check = () => {
@@ -57,7 +61,8 @@ export default function Generator({ game, user, config, stats, rules, setRules, 
       const button = more.current
       if (!button) return
       const girar = spin.current.getBoundingClientRect()
-      setCovering(girar.bottom > button.offsetTop && girar.top < button.offsetTop + button.offsetHeight)
+      // A folga existe porque o Girar e o botão pulsam, e a medida muda um pouco a cada instante.
+      setCovering(!open && girar.bottom > button.offsetTop - 8 && girar.top < button.offsetTop + button.offsetHeight + 8)
     }
     check()
     addEventListener('scroll', check, { passive: true })
@@ -66,15 +71,23 @@ export default function Generator({ game, user, config, stats, rules, setRules, 
       removeEventListener('scroll', check)
       removeEventListener('resize', check)
     }
-  }, [ready, result, below])
+  }, [ready, result, below, open])
   // Depois de cada giro (e do aviso fechado), sobe a tela o bastante para o Girar ficar acima do botão.
   const lifted = useRef(null)
   useEffect(() => {
-    if (!ready || dialog || !below || lifted.current === result || !more.current) return
+    if (!ready || open || dialog || !below || lifted.current === result || !more.current) return
     lifted.current = result
     const hidden = spin.current.getBoundingClientRect().bottom + 16 - more.current.offsetTop
     if (hidden > 0) scrollBy({ top: hidden, behavior: 'smooth' })
-  }, [ready, dialog, below, result])
+  }, [ready, open, dialog, below, result])
+  const toggled = (e) => {
+    const panel = e.currentTarget
+    setOpen(panel.open)
+    // Mexer no painel não pode disparar a rolagem automática do giro.
+    if (ready) lifted.current = result
+    // Ao fechar, o botão que reabre (e segue com o foco) continua à vista.
+    if (!panel.open) panel.querySelector('summary').scrollIntoView({ block: 'nearest' })
+  }
   const step = (d) => setShown((i) => (i + d + result.games.length) % result.games.length)
   const save = () =>
     run(
@@ -91,7 +104,7 @@ export default function Generator({ game, user, config, stats, rules, setRules, 
   const caption = current ? `Jogo ${shown + 1} de ${result.games.length}` : `Último sorteio, concurso ${game.lastNumber}`
 
   return (
-    <div className="generator">
+    <div className={open ? 'generator rules-open' : 'generator'}>
       <section className="cabinet">
         <h2>
           {game.name} {game.lastNumber + 1}
@@ -160,18 +173,27 @@ export default function Generator({ game, user, config, stats, rules, setRules, 
         </div>
         {!result && message && <p className="message">{message}</p>}
       </section>
+      {/* Abaixo da máquina, para não empurrar o Girar para trás do menu no celular. */}
+      <div className="appearance-slot">
+        <Appearance theme={theme} onChange={onTheme} />
+      </div>
       {user.full ? (
-        <details className="card setup">
-          <summary>Ajustar regras</summary>
-          <Rules game={game} rules={rules} stats={stats} onChange={setRules} />
+        <details className="card setup" onToggle={toggled}>
+          <summary aria-expanded={open} aria-controls="regras">
+            <span className="setup-title">Ajustar regras</span>
+            <span className="setup-hide">Ocultar regras</span>
+          </summary>
+          <div id="regras" className="setup-body">
+            <Rules game={game} rules={rules} stats={stats} onChange={setRules} />
+          </div>
         </details>
       ) : (
         <p className="card">
           Plano grátis: até {config.freeGames} jogos com as regras padrão. As demais opções estão no plano completo.
         </p>
       )}
-      {below && (
-        <button ref={more} className={covering ? 'more covering' : 'more'} onClick={() => list.current.scrollIntoView({ behavior: 'smooth' })}>
+      {(below || (open && ready)) && (
+        <button ref={more} className={open ? 'more inline' : covering ? 'more covering' : 'more'} onClick={() => list.current.scrollIntoView({ behavior: 'smooth' })}>
           Ver seus jogos
           <span aria-hidden="true" />
           <span aria-hidden="true" />

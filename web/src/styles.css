@@ -302,7 +302,7 @@ button.info { width: 24px; height: 24px; padding: 0; border-radius: 50%; vertica
 button.more, button.more:active:not(:disabled) { padding: 12px 38px 14px; font-size: 1.6rem; color: #3a0e00; background: linear-gradient(110deg, #ffb800 20%, #fff7b0 45%, #ffb800 70%) 0 0 / 250% 100%; border: 3px solid #fff; border-radius: 30px; animation: more-shine 2s linear infinite, more-beat 1.2s ease-in-out infinite; }
 .more span { width: 16px; height: 16px; border-color: #3a0e00; }
 @keyframes more-shine { to { background-position: -250% 0; } }
-@keyframes more-beat { 0%, 100% { scale: 1; box-shadow: 0 5px 0 #8a4200, 0 0 18px #ffd54a99; } 50% { scale: 1.09; box-shadow: 0 5px 0 #8a4200, 0 0 44px 10px #ffd54acc; } }
+@keyframes more-beat { 0%, 100% { scale: 1; box-shadow: 0 5px 0 var(--more-edge, #8a4200), 0 0 18px var(--more-glow, #ffd54a99); } 50% { scale: 1.09; box-shadow: 0 5px 0 var(--more-edge, #8a4200), 0 0 44px 10px var(--more-glow-high, #ffd54acc); } }
 @media (max-width: 760px) { button.more, button.more:active:not(:disabled) { padding: 8px 28px 10px; font-size: 1.25rem; } .more span { width: 12px; height: 12px; } }
 @media (prefers-reduced-motion: reduce) { button.more { animation: none; } }
 button.more.covering { visibility: hidden; }
@@ -331,11 +331,11 @@ button.chip:disabled { opacity: .4; box-shadow: none; }
 .pager button.chip { width: 52px; height: 52px; font-size: 2.3rem; }
 .pager button.arrow { animation: chip-call 1.6s ease-in-out infinite; }
 .pager button.next { animation-delay: .8s; }
-@keyframes chip-call { 50% { box-shadow: 0 4px 0 #3a0310, 0 0 26px 7px #ffd54acc; scale: 1.08; } }
+@keyframes chip-call { 50% { box-shadow: 0 4px 0 var(--chip-edge, #3a0310), 0 0 26px 7px var(--chip-glow, #ffd54acc); scale: 1.08; } }
 .marquee { display: flex; align-items: baseline; justify-content: center; gap: 8px; min-width: 170px; padding: 4px 16px; border-radius: 999px; background: var(--deep); border: 4px dotted var(--gold); box-shadow: 0 0 0 3px #8a4200, 0 0 22px #ffd54a88; animation: marquee 1s steps(2) infinite; }
 .marquee small { font: 1.05rem 'Lilita One', sans-serif; text-transform: uppercase; color: var(--ink); }
 .marquee b { display: inline-block; font: 2rem/1.1 'Lilita One', sans-serif; color: var(--gold); text-shadow: 0 0 12px #ffd54a; animation: land .35s cubic-bezier(.2, 1.8, .4, 1); }
-@keyframes marquee { 50% { border-color: #fff6b0; } }
+@keyframes marquee { 50% { border-color: var(--marquee-lit, #fff6b0); } }
 @media (max-width: 760px) { .stepper div { gap: 4px; } .stepper button.chip { width: 34px; height: 34px; font-size: 1.35rem; } .stepper .window { min-width: 36px; padding: 2px 4px; font-size: 1.4rem; } .stepper .window.cost { font-size: 1.05rem; } .pager button.chip { width: 46px; height: 46px; } .marquee { min-width: 140px; } }
 @media (prefers-reduced-motion: reduce) { .pager button.arrow, .marquee, .marquee b, .stepper .window { animation: none; } }
 @media (max-width: 360px) { .controls { gap: 2px; } button.spin { width: 82px; height: 82px; font-size: 1.35rem; } .stepper div { gap: 2px; } .stepper button.chip { width: 28px; height: 28px; font-size: 1.1rem; } .stepper .window { min-width: 28px; font-size: 1.15rem; } .stepper .window.cost { font-size: .85rem; padding: 2px; } .pager { gap: 6px; } .marquee { min-width: 0; padding: 4px 10px; } }
@@ -363,3 +363,104 @@ button.reaction:disabled { opacity: .75; }
 button.reaction.on, button.reaction.on:active:not(:disabled) { color: #3a0e00; background: linear-gradient(#fff08a, #ffb800); border-color: #fff; box-shadow: 0 0 14px #ffd54aaa; }
 .reaction b { display: inline-block; font: 1.05rem/1 'Lilita One', sans-serif; animation: land .35s cubic-bezier(.2, 1.8, .4, 1); }
 @media (prefers-reduced-motion: reduce) { .reaction b { animation: none; } }
+
+/* Gerador: máquina à esquerda e regras à direita. Tudo aqui vale só nesta tela. */
+.shell-gerador main { max-width: 1500px; }
+.appearance { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; margin: -8px 0 12px; font-size: .85rem; }
+.appearance > span { color: var(--muted); font-weight: 700; }
+.appearance label { display: flex; align-items: center; gap: 6px; padding: 3px 12px 3px 8px; border: 1px solid var(--line); border-radius: 999px; cursor: pointer; }
+.appearance label:has(:checked) { border-color: var(--gold); }
+.appearance input { margin: 0; accent-color: var(--gold); cursor: pointer; }
+.setup summary { scroll-margin: 70px 0 12px; }
+.setup-hide { display: none; }
+.setup[open] summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.setup[open] .setup-hide { display: inline-block; padding: 6px 14px; border-radius: 999px; background: #2a1a55; box-shadow: 0 3px 0 #120a2a; color: #fff; font-size: .95rem; }
+@media (min-width: 1200px) {
+  /* A primeira coluna não passa de 450px para baixo, senão os controles da máquina não cabem. */
+  .generator.rules-open { display: grid; grid-template-columns: minmax(450px, 2fr) minmax(0, 3fr); grid-template-rows: auto 1fr; column-gap: 20px; align-items: start; }
+  .generator.rules-open > * { grid-column: 1 / -1; min-width: 0; }
+  .generator.rules-open > .cabinet { grid-column: 1; grid-row: 1; width: 100%; }
+  /* O seletor de aparência fica sob a máquina; as regras ocupam as duas linhas. */
+  .generator.rules-open > .appearance-slot { grid-column: 1; grid-row: 2; }
+  .generator.rules-open > .setup { grid-column: 2; grid-row: 1 / span 2; padding: 18px; }
+}
+@media (max-width: 760px) { .setup summary { scroll-margin-bottom: 90px; } }
+/* Regras abertas: o botão entra no fluxo, abaixo dos painéis. */
+.generator button.more.inline, .generator button.more.inline:active:not(:disabled) { position: static; transform: none; justify-self: center; width: fit-content; margin: 4px auto 20px; }
+
+/* Grupos das regras, medidos pela largura do painel e não pela da tela. A ordem é a do Rules. */
+.setup-body { container: regras / inline-size; }
+.setup .rules { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; margin-bottom: 0; }
+.setup .rule { grid-column: 1 / -1; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; }
+.setup .rule select { padding-inline: 6px; font-size: .9rem; }
+.setup .rule input[type='number'] { width: 68px; padding-inline: 8px; }
+/* Painel estreito: sem moldura lateral, para os campos não perderem largura. */
+@container regras (max-width: 359px) {
+  .setup .rule { padding-inline: 0; border-width: 1px 0 0; border-radius: 0; }
+}
+@container regras (min-width: 360px) {
+  .setup .rule:nth-child(n + 4):not(.wide) { grid-column: span 6; }
+  .setup .rule:nth-child(8):not(.wide) { grid-column: 1 / -1; }
+}
+@container regras (min-width: 580px) {
+  .setup .rule:nth-child(2), .setup .rule:nth-child(3) { grid-column: span 6; }
+  .setup .rule.wide:not(:last-child) { grid-column: span 7; }
+  .setup .rule.wide ~ .rule.wide { grid-column: span 5; }
+}
+/* Três filtros por linha só quando "de … até …" cabe sem quebrar. */
+@container regras (min-width: 700px) {
+  .setup .rule:first-child { grid-column: span 2; }
+  .setup .rule:nth-child(2), .setup .rule:nth-child(3) { grid-column: span 5; }
+  .setup .rule:nth-child(n + 4):not(.wide) { grid-column: span 4; }
+  .setup .rule:nth-child(n + 7):not(.wide) { grid-column: span 6; }
+}
+
+/* Aparência "Neon": só cores, e só no Gerador (o App põe a classe). A "Original" é o CSS acima, sem nada aqui. */
+.shell.tema-neon {
+  --paper: #10091f; --sheet: #1b1035; --deep: #140b2a; --line: #6d3ca6; --ink: #f8f4ff; --muted: #c8b9e8;
+  --gold: #ffd34f; --brand: #ffd34f; --tint: #f6e9c4;
+  --violet: #a855f7; --raised: #251443; --plum: #4a148c; --shade: #0a0518;
+  --chip-edge: var(--shade); --chip-glow: #c084fccc; --marquee-lit: #c084fc; --more-edge: var(--shade); --more-glow: #a855f799; --more-glow-high: #c084fccc;
+  color: var(--ink);
+}
+body:has(.shell.tema-neon) { background: radial-gradient(ellipse at 60% -10%, #35175f, #10091f 60%) fixed; }
+
+/* Casca */
+.tema-neon .topbar { background: #170b2bee; }
+.tema-neon nav button.active { background: linear-gradient(90deg, #7c2fd6, #3c1670); }
+.tema-neon .lastdraw { box-shadow: inset 0 0 0 1px var(--line); }
+.tema-neon .topbar .plan { color: #2a0d4a; background: linear-gradient(#ffe48a, #f4a523); }
+.tema-neon button.secondary { background: var(--raised); box-shadow: 0 0 0 1px var(--line), 0 3px 0 var(--shade); }
+.tema-neon .games button { background: var(--raised); color: var(--ink); border-color: var(--line); box-shadow: 0 3px 0 var(--shade); }
+.tema-neon .games button.active { background: linear-gradient(#ffe48a, #f4a523); color: #2a0d4a; border-color: #fff0b0; box-shadow: 0 3px 0 #8a4200, 0 0 18px #ffd34fcc; }
+
+/* Máquina */
+.tema-neon .generator .cabinet { background: linear-gradient(#37186b, #251443 55%, #170b2b); box-shadow: inset 0 0 0 3px var(--line), 0 0 32px #a855f766, 0 16px 30px #0009; }
+.tema-neon .display .big { text-shadow: 0 0 18px #ffd34f66; }
+.tema-neon .reels { background: linear-gradient(#3a1a6e, #251443); box-shadow: inset 0 0 0 2px #f4a523, 0 0 16px #f4a52355; }
+.tema-neon .reel { background: linear-gradient(#e6d3a8, #fff8e4 30% 70%, #e6d3a8); }
+.tema-neon .reel span { color: var(--plum); }
+.tema-neon button.chip, .tema-neon button.chip:active:not(:disabled) { color: var(--plum); background: radial-gradient(circle, #fffdf2 0 47%, var(--gold) 48% 55%, transparent 56%), repeating-conic-gradient(#fff 0 18deg, #7c2fd6 18deg 60deg); }
+.tema-neon button.chip:not(:disabled) { box-shadow: 0 4px 0 var(--shade), 0 0 12px #a855f788; }
+.tema-neon button.chip:active:not(:disabled) { box-shadow: 0 1px 0 var(--shade); }
+.tema-neon .marquee { box-shadow: 0 0 0 3px var(--line), 0 0 22px #a855f788; }
+.tema-neon .stepper small { text-shadow: 0 2px 0 var(--shade); }
+.tema-neon .stepper .window { color: var(--plum); background: linear-gradient(#e6d3a8, #fff8e4 30% 70%, #e6d3a8); }
+.tema-neon button.spin { color: #fff4c2; background: radial-gradient(circle at 40% 30%, #9d4edd, #6a1fb5 55%, #3b0d70); box-shadow: 0 7px 0 #8a4200, 0 0 30px #a855f7aa; }
+
+/* Regras e cartões */
+/* Contorno mais claro nos campos, para se verem sobre o cartão (3,6:1 ou mais). */
+.tema-neon input, .tema-neon select { border-color: #8b5cd0; }
+.tema-neon .generator .card { box-shadow: 0 0 18px #a855f733, 0 10px 24px #0006; }
+.tema-neon .setup[open] .setup-hide { background: var(--raised); box-shadow: 0 0 0 1px var(--line), 0 3px 0 var(--shade); }
+@container regras (min-width: 360px) {
+  .tema-neon .setup .rule { background: #25144399; }
+}
+.tema-neon .volante .ball:not(.on, .fixed, .excluded) { color: var(--plum); }
+.tema-neon .volante .ball.fixed { background: radial-gradient(circle at 35% 30%, #17a957, #0f7a40 60%, #085a2e); }
+
+/* Jogos gerados, botão que leva a eles e janelas */
+.tema-neon .savebar button:not(.secondary), .tema-neon .modal form button { color: #2a0d4a; background: linear-gradient(#ffe48a, #f4a523); box-shadow: 0 4px 0 #8a4200, 0 0 14px #ffd34f55; }
+.tema-neon button.more, .tema-neon button.more:active:not(:disabled) { color: var(--gold); background-color: #3b1670; background-image: linear-gradient(110deg, #3b1670 20%, #7c2fd6 45%, #3b1670 70%); border-color: var(--gold); box-shadow: 0 0 22px #a855f788; }
+.tema-neon .more span { border-color: var(--gold); }
+.tema-neon .modal { box-shadow: 0 0 40px #a855f788; }

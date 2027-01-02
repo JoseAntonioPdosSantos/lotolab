@@ -356,3 +356,10 @@ button.share { font-size: .95rem; padding: 6px 12px; margin-top: auto; width: 10
 .trust { padding: 10px 14px; border-radius: 12px; border: 2px solid var(--go); background: #0b3a22; }
 .choices { display: grid; gap: 8px; justify-items: start; }
 .choices .nickname { display: grid; gap: 4px; }
+.reactions { display: flex; flex-wrap: wrap; gap: 6px; }
+button.reaction, button.reaction:active:not(:disabled) { flex: 1 0 auto; display: flex; justify-content: center; align-items: center; gap: 5px; padding: 5px 8px; font: 600 .8rem 'Bricolage Grotesque Variable', sans-serif; color: var(--ink); background: var(--deep); border: 2px solid var(--line); box-shadow: none; }
+button.reaction:hover:not(:disabled) { border-color: var(--gold); }
+button.reaction:disabled { opacity: .75; }
+button.reaction.on, button.reaction.on:active:not(:disabled) { color: #3a0e00; background: linear-gradient(#fff08a, #ffb800); border-color: #fff; box-shadow: 0 0 14px #ffd54aaa; }
+.reaction b { display: inline-block; font: 1.05rem/1 'Lilita One', sans-serif; animation: land .35s cubic-bezier(.2, 1.8, .4, 1); }
+@media (prefers-reduced-motion: reduce) { .reaction b { animation: none; } }

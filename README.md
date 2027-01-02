@@ -78,7 +78,8 @@ Em **Perfil**, cada pessoa escolhe não publicar (padrão), publicar como anôni
 foto. Entram os jogos conferidos que foram salvos antes do sorteio, menos os marcados como privados
 em **Meus jogos**, até 3 por pessoa em cada concurso. O mural é público (endereço `/#mural`), não
 mostra valores em dinheiro e informa quantos jogos da plataforma foram conferidos no concurso. O
-administrador pode remover um jogo, e o dono não consegue recolocar.
+administrador pode remover um jogo, e o dono não consegue recolocar. Quem tem conta pode reagir aos
+jogos dos outros com "Boa sorte", "Parabéns" ou "Quase!"; não há comentários livres.
 
 ## Planos
 

@@ -502,6 +502,20 @@ func (s *Server) Handler() http.Handler {
 		}
 		return ok, s.store.HidePost(id)
 	}))
+	m.HandleFunc("POST /api/wall/{id}/react", s.auth(false, func(_ http.ResponseWriter, r *http.Request, u User) (any, error) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			return nil, errNoPost
+		}
+		var in struct {
+			Kind string
+			On   bool
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return ok, s.React(u.ID, id, in.Kind, in.On)
+	}))
 	m.HandleFunc("POST /api/wall/settings", s.auth(false, func(_ http.ResponseWriter, r *http.Request, u User) (any, error) {
 		var in struct{ Mode, Nickname string }
 		if err := decode(r, &in); err != nil {

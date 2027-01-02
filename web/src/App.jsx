@@ -10,7 +10,7 @@ import Profile, { Avatar } from './Profile'
 import Summary from './Summary'
 import { useTheme } from './Theme'
 import Wall from './Wall'
-import { Balls, Card, Slip, useAction } from './ui'
+import { Balls, Card, Slip, useAction, PasswordInput } from './ui'
 
 function Login({ config, onLogin }) {
   const [step, setStep] = useState('login') // 'login', 'idade' ou 'cadastro'
@@ -27,6 +27,12 @@ function Login({ config, onLogin }) {
       await api(signup ? '/signup' : '/login', { method: 'POST', body })
       await onLogin(signup)
     })
+  }
+  // O Enter envia mesmo quando o navegador ou o teclado do celular não envia sozinho.
+  const enter = (e) => {
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.target.tagName !== 'INPUT' || e.target.type === 'checkbox') return
+    e.preventDefault()
+    if (!busy && !e.repeat) e.currentTarget.requestSubmit()
   }
   const showWall = (open) => {
     history.replaceState(null, '', open ? '#mural' : location.pathname)
@@ -72,18 +78,20 @@ function Login({ config, onLogin }) {
             O lotolab é só para maiores de 18 anos, como tudo o que envolve loteria. Volte quando completar a idade. 💛
           </p>
         )}
-        <form onSubmit={submit} key={String(signup)}>
+        <form onSubmit={submit} onKeyDown={enter} key={String(signup)}>
           <input
             name="username"
             placeholder={signup ? 'usuário' : 'usuário ou e-mail'}
             autoComplete="username"
+            autoCapitalize="none"
+            enterKeyHint="go"
             required
             minLength={signup ? 3 : undefined}
           />
           {signup && <input name="email" type="email" placeholder="e-mail" autoComplete="email" required />}
-          <input
+          <PasswordInput
             name="password"
-            type="password"
+            enterKeyHint="go"
             placeholder={signup ? 'senha (mínimo 8)' : 'senha'}
             autoComplete={signup ? 'new-password' : 'current-password'}
             required
@@ -166,8 +174,8 @@ function Account({ onLogout }) {
   return (
     <Card title="Trocar senha">
       <form className="row" onSubmit={submit}>
-        <input name="current" type="password" placeholder="senha atual" required />
-        <input name="password" type="password" placeholder="nova senha" required minLength={8} />
+        <PasswordInput name="current" placeholder="senha atual" autoComplete="current-password" required />
+        <PasswordInput name="password" placeholder="nova senha" autoComplete="new-password" required minLength={8} />
         <button>Trocar e entrar de novo</button>
       </form>
       {message && <p className="message">{message}</p>}

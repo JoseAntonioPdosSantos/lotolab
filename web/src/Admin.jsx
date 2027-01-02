@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
-import { Balls, Card, columns, numbersOf, useAction } from './ui'
+import { Balls, Card, columns, numbersOf, useAction, PasswordInput } from './ui'
 
 export default function Admin({ game, reload }) {
   const empty = () => Array.from({ length: game.sets }, () => [])
@@ -134,7 +134,7 @@ export default function Admin({ game, reload }) {
       <Card title="Contas">
         <form className="row" onSubmit={createUser}>
           <input name="username" placeholder="usuário" required minLength={3} />
-          <input name="password" type="password" placeholder="senha (mínimo 8)" required minLength={8} />
+          <PasswordInput name="password" placeholder="senha (mínimo 8)" autoComplete="new-password" required minLength={8} />
           <button>Criar conta</button>
         </form>
         {users.map((u) => (

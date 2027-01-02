@@ -80,6 +80,30 @@ export function Modal({ title, onClose, children }) {
   )
 }
 
+// PasswordInput é o campo de senha com o olho para conferir o que foi digitado.
+export function PasswordInput(props) {
+  const [visible, setVisible] = useState(false)
+  const label = visible ? 'Esconder senha' : 'Mostrar senha'
+  return (
+    <span className="password">
+      <input
+        {...props}
+        type={visible ? 'text' : 'password'}
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+      />
+      <button type="button" className="peek" aria-label={label} title={label} onClick={() => setVisible(!visible)}>
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+          <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z" />
+          <circle cx="12" cy="12" r="3" />
+          {visible && <path d="M4 4l16 16" />}
+        </svg>
+      </button>
+    </span>
+  )
+}
+
 // useAction executa chamadas à API mostrando andamento e erros.
 export function useAction() {
   const [busy, setBusy] = useState(false)

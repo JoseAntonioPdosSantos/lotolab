@@ -464,3 +464,8 @@ body:has(.shell.tema-neon) { background: radial-gradient(ellipse at 60% -10%, #3
 .tema-neon button.more, .tema-neon button.more:active:not(:disabled) { color: var(--gold); background-color: #3b1670; background-image: linear-gradient(110deg, #3b1670 20%, #7c2fd6 45%, #3b1670 70%); border-color: var(--gold); box-shadow: 0 0 22px #a855f788; }
 .tema-neon .more span { border-color: var(--gold); }
 .tema-neon .modal { box-shadow: 0 0 40px #a855f788; }
+
+/* Campo de senha com o olho para mostrar o que foi digitado. */
+.password { position: relative; display: flex; }
+.password input { flex: 1; min-width: 0; padding-right: 46px; }
+button.peek, button.peek:active:not(:disabled) { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 40px; height: calc(100% - 4px); padding: 0; border: 0; border-radius: 6px; background: none; box-shadow: none; color: var(--gold); }

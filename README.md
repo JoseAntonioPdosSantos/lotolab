@@ -65,6 +65,21 @@ O Mês da Sorte e o Time do Coração não são conferidos.
 Os preços das apostas estão em `internal/loto/game.go`; atualize quando houver reajuste.
 O histórico embutido fica em `data/`.
 
+## Idade e perfil
+
+O cadastro pergunta se a pessoa tem 18 anos ou mais; é uma declaração, não uma verificação.
+Depois de criar a conta, dá para informar foto, nome, data de nascimento, telefone e cidade,
+tudo opcional. Uma data de nascimento de menor bloqueia a conta, e o administrador pode liberar
+em caso de erro de digitação.
+
+## Mural
+
+Em **Perfil**, cada pessoa escolhe não publicar (padrão), publicar como anônimo ou com apelido e
+foto. Entram os jogos conferidos que foram salvos antes do sorteio, menos os marcados como privados
+em **Meus jogos**, até 3 por pessoa em cada concurso. O mural é público (endereço `/#mural`), não
+mostra valores em dinheiro e informa quantos jogos da plataforma foram conferidos no concurso. O
+administrador pode remover um jogo, e o dono não consegue recolocar.
+
 ## Planos
 
 | Plano | Inclui |

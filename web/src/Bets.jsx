@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, money } from './api'
 import { Balls, Card, Slip, useAction } from './ui'
 
-export default function Bets({ game, onSeen }) {
+export default function Bets({ game, user, onSeen }) {
   const [bets, setBets] = useState([])
   const { message, run } = useAction()
   const load = () =>
@@ -21,6 +21,12 @@ export default function Bets({ game, onSeen }) {
   const remove = (id) =>
     run(async () => {
       await api('/bets/' + id, { method: 'DELETE' })
+      setBets(await api('/bets?game=' + game.id))
+    })
+
+  const setPrivate = (b) =>
+    run(async () => {
+      await api(`/bets/${b.id}/private`, { method: 'POST', body: { private: !b.private } })
       setBets(await api('/bets?game=' + game.id))
     })
 
@@ -58,6 +64,19 @@ export default function Bets({ game, onSeen }) {
         {message && <p className="message">{message}</p>}
       </Card>
       {bets.length === 0 && <Card>Você ainda não salvou jogos.</Card>}
+      {bets.length > 0 && (
+        <p className="card">
+          {user.wall === 'off' ? (
+            <>Seus jogos não aparecem no mural. Para publicar, escolha como em <b>Perfil</b>.</>
+          ) : (
+            <>
+              Depois do sorteio, seus jogos aparecem no mural{' '}
+              <b>{user.wall === 'nick' ? `com o apelido ${user.nickname}` : 'como anônimo'}</b>. Marque como privado o que
+              não quiser mostrar.
+            </>
+          )}
+        </p>
+      )}
       {contests.map((c) => (
         <Card key={c} title={`Concurso ${c}`}>
           <Drawing bet={bets.find((b) => b.contest === c)} />
@@ -79,6 +98,9 @@ export default function Bets({ game, onSeen }) {
                   </span>
                 )}
                 <Slip game={game} numbers={b.numbers} hit={b.matched} />
+                <button className="secondary share" onClick={() => setPrivate(b)} aria-pressed={b.private}>
+                  {b.private ? '🔒 Privado: liberar' : 'Marcar como privado'}
+                </button>
               </div>
             ))}
           </div>

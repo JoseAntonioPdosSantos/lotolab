@@ -39,6 +39,9 @@ CREATE TABLE IF NOT EXISTS schedule(
 CREATE TABLE IF NOT EXISTS seen(
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   game TEXT NOT NULL, contest INTEGER NOT NULL, PRIMARY KEY(user_id, game));
+CREATE TABLE IF NOT EXISTS photos(
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  data BLOB NOT NULL, updated INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS notified(
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   game TEXT NOT NULL, contest INTEGER NOT NULL, PRIMARY KEY(user_id, game, contest));`
@@ -54,14 +57,19 @@ type User struct {
 	Full        bool   `json:"full"`        // plano completo ativo
 	Notify      bool   `json:"notify"`      // aceita e-mail quando os jogos são conferidos
 	HideWarning bool   `json:"hideWarning"` // dispensou o aviso sobre as apostas
+	Wall        string `json:"wall"`        // publicação no mural: off, anon ou nick
+	Nickname    string `json:"nickname"`    // apelido mostrado no mural
+	Blocked     bool   `json:"blocked"`
+	Photo       int64  `json:"photo"` // versão da foto; zero sem foto
 }
 
-const userColumns = "u.id,u.username,u.admin,u.email,u.paid_until,u.notify,u.warning_until"
+const userColumns = "u.id,u.username,u.admin,u.email,u.paid_until,u.notify,u.warning_until,u.blocked,u.wall,u.nickname," +
+	"coalesce((SELECT updated FROM photos p WHERE p.user_id=u.id),0)"
 
 func scanUser(row interface{ Scan(...any) error }, extra ...any) (User, error) {
 	var u User
 	var warningUntil int64
-	err := row.Scan(append([]any{&u.ID, &u.Username, &u.Admin, &u.Email, &u.PaidUntil, &u.Notify, &warningUntil}, extra...)...)
+	err := row.Scan(append([]any{&u.ID, &u.Username, &u.Admin, &u.Email, &u.PaidUntil, &u.Notify, &warningUntil, &u.Blocked, &u.Wall, &u.Nickname, &u.Photo}, extra...)...)
 	u.Full = u.Admin || u.PaidUntil > time.Now().Unix()
 	u.HideWarning = warningUntil > time.Now().Unix()
 	return u, err
@@ -95,10 +103,31 @@ func migrate(db *sql.DB) error {
 		{"paid_until", "ALTER TABLE users ADD COLUMN paid_until INTEGER NOT NULL DEFAULT 0"},
 		{"notify", "ALTER TABLE users ADD COLUMN notify INTEGER NOT NULL DEFAULT 0"},
 		{"warning_until", "ALTER TABLE users ADD COLUMN warning_until INTEGER NOT NULL DEFAULT 0"},
+		{"blocked", "ALTER TABLE users ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0"},
+		{"full_name", "ALTER TABLE users ADD COLUMN full_name TEXT NOT NULL DEFAULT ''"},
+		{"birth", "ALTER TABLE users ADD COLUMN birth TEXT NOT NULL DEFAULT ''"},
+		{"phone", "ALTER TABLE users ADD COLUMN phone TEXT NOT NULL DEFAULT ''"},
+		{"city", "ALTER TABLE users ADD COLUMN city TEXT NOT NULL DEFAULT ''"},
+		{"wall", "ALTER TABLE users ADD COLUMN wall TEXT NOT NULL DEFAULT 'off'"},
+		{"nickname", "ALTER TABLE users ADD COLUMN nickname TEXT NOT NULL DEFAULT ''"},
 	}
 	for _, c := range columns {
 		var n int
 		if err := db.QueryRow("SELECT count(*) FROM pragma_table_info('users') WHERE name=?", c.name).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			if _, err := db.Exec(c.ddl); err != nil {
+				return err
+			}
+		}
+	}
+	for _, c := range []struct{ name, ddl string }{
+		{"private", "ALTER TABLE tickets ADD COLUMN private INTEGER NOT NULL DEFAULT 0"},
+		{"hidden", "ALTER TABLE tickets ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0"},
+	} {
+		var n int
+		if err := db.QueryRow("SELECT count(*) FROM pragma_table_info('tickets') WHERE name=?", c.name).Scan(&n); err != nil {
 			return err
 		}
 		if n == 0 {
@@ -223,7 +252,7 @@ func (s *Store) Authenticate(name, password string) (User, bool) {
 		hash = string(dummyHash)
 	}
 	ok := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
-	return u, err == nil && ok
+	return u, err == nil && ok && !u.Blocked
 }
 
 func digest(token string) string {
@@ -245,7 +274,7 @@ func (s *Store) NewSession(userID int64) (string, error) {
 
 func (s *Store) SessionUser(token string) (User, bool) {
 	u, err := scanUser(s.db.QueryRow("SELECT "+userColumns+` FROM sessions s JOIN users u ON u.id=s.user_id
-		WHERE s.token=? AND s.expires>?`, digest(token), time.Now().Unix()))
+		WHERE s.token=? AND s.expires>? AND u.blocked=0`, digest(token), time.Now().Unix()))
 	return u, err == nil
 }
 
@@ -265,6 +294,8 @@ type Bet struct {
 	Prize   float64 `json:"prize"`
 	Date    string  `json:"date,omitempty"` // data do sorteio
 	Draw    [][]int `json:"draw,omitempty"` // dezenas sorteadas
+	Private bool    `json:"private"`        // fora do mural por escolha do dono
+	created int64
 }
 
 // SaveBets grava os jogos; limit maior que zero restringe o total por concurso.
@@ -307,7 +338,8 @@ func (s *Store) Bets(userID int64, g *loto.Game) ([]Bet, error) {
 	for _, d := range draws {
 		byNumber[d.Number] = d
 	}
-	rows, err := s.db.Query("SELECT id,contest,numbers FROM tickets WHERE user_id=? AND game=? ORDER BY contest DESC, id", userID, g.ID)
+	rows, err := s.db.Query(`SELECT id,contest,numbers,created,private
+		FROM tickets WHERE user_id=? AND game=? ORDER BY contest DESC, id`, userID, g.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -316,25 +348,30 @@ func (s *Store) Bets(userID int64, g *loto.Game) ([]Bet, error) {
 	for rows.Next() {
 		var b Bet
 		var numbers string
-		if err := rows.Scan(&b.ID, &b.Contest, &numbers); err != nil {
+		if err := rows.Scan(&b.ID, &b.Contest, &numbers, &b.created, &b.Private); err != nil {
 			return nil, err
 		}
 		b.Numbers, b.Matched = splitNumbers(numbers), []int{}
 		if d, ok := byNumber[b.Contest]; ok {
-			game := g.Set(b.Numbers)
-			var matched loto.Set
-			b.Date = d.Date
-			for _, set := range d.Sets {
-				b.Draw = append(b.Draw, g.Numbers(set))
-				matched = matched.Or(game.And(set))
-				b.Won = b.Won || g.Pays(game.Common(set))
-			}
-			b.Drawn, b.Matched = true, g.Numbers(matched)
-			b.Hits, b.Prize = g.Score(game, d)
+			check(g, d, b.Numbers, &b)
 		}
 		out = append(out, b)
 	}
 	return out, rows.Err()
+}
+
+// check confere as dezenas de um jogo contra o concurso.
+func check(g *loto.Game, d loto.Draw, numbers []int, b *Bet) {
+	game := g.Set(numbers)
+	var matched loto.Set
+	b.Date = d.Date
+	for _, set := range d.Sets {
+		b.Draw = append(b.Draw, g.Numbers(set))
+		matched = matched.Or(game.And(set))
+		b.Won = b.Won || g.Pays(game.Common(set))
+	}
+	b.Drawn, b.Matched = true, g.Numbers(matched)
+	b.Hits, b.Prize = g.Score(game, d)
 }
 
 // DeleteBet apaga um jogo do próprio usuário enquanto o concurso não saiu.

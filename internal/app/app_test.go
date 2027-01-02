@@ -111,7 +111,7 @@ func TestSignupAndPlans(t *testing.T) {
 		b, _ := io.ReadAll(res.Body)
 		return res.StatusCode, string(b)
 	}
-	account := `{"username":"joana","email":"Joana@example.com","password":"senha-segura","accept":true}`
+	account := `{"username":"joana","email":"Joana@example.com","password":"senha-segura","accept":true,"adult":true}`
 	if code, body := call("POST", "/api/signup", account); code != 200 {
 		t.Fatalf("cadastro: %d %s", code, body)
 	}

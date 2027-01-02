@@ -1,11 +1,19 @@
 import { useEffect, useState } from 'react'
 import { api, money } from './api'
-import { Card, Slip, useAction } from './ui'
+import { Balls, Card, Slip, useAction } from './ui'
 
-export default function Bets({ game }) {
+export default function Bets({ game, onSeen }) {
   const [bets, setBets] = useState([])
   const { message, run } = useAction()
-  const load = () => run(async () => setBets(await api('/bets?game=' + game.id)))
+  const load = () =>
+    run(async () => {
+      const list = await api('/bets?game=' + game.id)
+      setBets(list)
+      const latest = list.find((b) => b.drawn) // a lista vem do concurso mais novo
+      if (!latest) return
+      await api('/seen', { method: 'POST', body: { game: game.id, contest: latest.contest } })
+      onSeen()
+    })
   useEffect(() => {
     load()
   }, [])
@@ -52,6 +60,7 @@ export default function Bets({ game }) {
       {bets.length === 0 && <Card>Você ainda não salvou jogos.</Card>}
       {contests.map((c) => (
         <Card key={c} title={`Concurso ${c}`}>
+          <Drawing bet={bets.find((b) => b.contest === c)} />
           <div className={game.n > 25 ? 'slips wide' : 'slips'}>
           {bets
             .filter((b) => b.contest === c)
@@ -77,4 +86,18 @@ export default function Bets({ game }) {
       ))}
     </>
   )
+}
+
+// Drawing mostra o que saiu no concurso.
+function Drawing({ bet }) {
+  if (!bet.drawn) return null
+  return bet.draw.map((numbers, i) => (
+    <div className="drawing" key={i}>
+      <small>
+        {bet.draw.length > 1 ? `${i + 1}º sorteio` : 'Sorteadas'}
+        {bet.date && ` em ${bet.date}`}
+      </small>
+      <Balls numbers={numbers} />
+    </div>
+  ))
 }

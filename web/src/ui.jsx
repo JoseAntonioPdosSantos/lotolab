@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { pad, pct } from './api'
 
 export function Balls({ numbers, kind = () => '', onPick, className = '', cols, label }) {
@@ -58,6 +58,25 @@ export function Bar({ label, value, note }) {
         {pct(value)} {note && <small>{note}</small>}
       </span>
     </div>
+  )
+}
+
+// Modal é uma janela por cima da tela. Fecha no botão, no Esc ou clicando fora.
+export function Modal({ title, onClose, children }) {
+  const ref = useRef(null)
+  useEffect(() => {
+    ref.current.showModal()
+  }, [])
+  return (
+    <dialog ref={ref} className="modal" onClose={onClose} onClick={(e) => e.target === ref.current && ref.current.close()}>
+      <div>
+        <h2>{title}</h2>
+        {children}
+        <form method="dialog">
+          <button>Entendi</button>
+        </form>
+      </div>
+    </dialog>
   )
 }
 

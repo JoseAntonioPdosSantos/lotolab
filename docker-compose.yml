@@ -14,6 +14,9 @@ services:
       PRICE: ${PRICE:-R$$ 9,90}
       PIX_KEY: ${PIX_KEY:-}
       CONTACT: ${CONTACT:-}
+      CUTOFF_HOUR: ${CUTOFF_HOUR:-19}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
     volumes:
       - dados:/data
 

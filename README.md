@@ -50,6 +50,8 @@ Troque em **Conta** e crie as contas das outras pessoas em **Administração**.
 | `SECURE_COOKIE` | `false` | use `true` quando houver HTTPS |
 | `SIGNUP` | `true` | permite criar conta na tela de login |
 | `PRICE` / `PIX_KEY` / `CONTACT` | `R$ 9,90` / vazio | dados exibidos na tela de planos |
+| `CUTOFF_HOUR` | `19` | hora de Brasília em que deixa de aceitar jogos no dia do sorteio (sorteio de domingo fecha sábado às 22h) |
+| `SMTP_URL` / `MAIL_FROM` | vazio | envio do aviso de conferência, ex.: `smtp://usuario:senha@servidor:587` ou `smtps://…:465`; vazio desliga |
 | `TRUST_PROXY` | `false` | `true` apenas atrás do túnel ou proxy, para limitar tentativas por visitante |
 | `BIND` | `127.0.0.1` | somente Docker Compose: `0.0.0.0` libera na rede local |
 
@@ -74,7 +76,8 @@ A liberação é manual: depois de receber o pagamento, use **+30 dias** em **Ad
 
 ## Resultados
 
-Os resultados são buscados automaticamente. Em **Administração** também é possível
+Os resultados são buscados automaticamente. Com `SMTP_URL` definida, quem marcar a opção em
+**Meus jogos** recebe um e-mail quando os jogos são conferidos. Em **Administração** também é possível
 buscar na hora, enviar a planilha `.xlsx` ou digitar o sorteio.
 
 Os prêmios usam o rateio informado pela Caixa em cada concurso. A planilha `.xlsx`

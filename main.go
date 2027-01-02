@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/JoseAntonioPdosSantos/lotolab/data"
@@ -40,6 +41,31 @@ func main() {
 	}
 	ensureAdmin(store)
 
+	static, err := fs.Sub(web.Dist, "dist")
+	if err != nil {
+		log.Fatal(err)
+	}
+	var sender app.MailSender
+	if url := os.Getenv("SMTP_URL"); url != "" {
+		if sender, err = app.SMTPSender(url, os.Getenv("MAIL_FROM")); err != nil {
+			log.Fatal(err)
+		}
+	}
+	cutoff, err := strconv.Atoi(env("CUTOFF_HOUR", "19"))
+	if err != nil || cutoff < 1 || cutoff > 23 {
+		log.Fatal("CUTOFF_HOUR deve ser uma hora de 1 a 23")
+	}
+	api := app.NewServer(store, static, app.Options{
+		SecureCookie: env("SECURE_COOKIE", "false") == "true",
+		Signup:       env("SIGNUP", "true") == "true",
+		TrustProxy:   env("TRUST_PROXY", "false") == "true",
+		Price:        env("PRICE", "R$ 9,90"),
+		PixKey:       os.Getenv("PIX_KEY"),
+		Contact:      os.Getenv("CONTACT"),
+		CutoffHour:   cutoff,
+		Mail:         sender,
+	})
+
 	if env("AUTO_SYNC", "true") == "true" {
 		go func() {
 			for {
@@ -51,26 +77,16 @@ func main() {
 						log.Printf("%s: %d concurso(s) novo(s)", g.Name, n)
 					}
 				}
+				api.Notify()
 				time.Sleep(time.Hour)
 			}
 		}()
 	}
 
-	static, err := fs.Sub(web.Dist, "dist")
-	if err != nil {
-		log.Fatal(err)
-	}
 	addr := env("ADDR", "127.0.0.1:2000")
 	server := &http.Server{
-		Addr: addr,
-		Handler: app.NewServer(store, static, app.Options{
-			SecureCookie: env("SECURE_COOKIE", "false") == "true",
-			Signup:       env("SIGNUP", "true") == "true",
-			TrustProxy:   env("TRUST_PROXY", "false") == "true",
-			Price:        env("PRICE", "R$ 9,90"),
-			PixKey:       os.Getenv("PIX_KEY"),
-			Contact:      os.Getenv("CONTACT"),
-		}).Handler(),
+		Addr:              addr,
+		Handler:           api.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      5 * time.Minute,

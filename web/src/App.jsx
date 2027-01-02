@@ -6,6 +6,7 @@ import Backtest from './Backtest'
 import Bets from './Bets'
 import Generator from './Generator'
 import Logo from './Logo'
+import Summary from './Summary'
 import { Balls, Card, Slip, useAction } from './ui'
 
 function Login({ config, onLogin }) {
@@ -124,6 +125,7 @@ export default function App() {
   const [allRules, setAllRules] = useState({})
   const [tab, setTab] = useState('Gerador')
   const [config, setConfig] = useState({})
+  const [summary, setSummary] = useState([])
 
   useEffect(() => {
     api('/config').then(setConfig, () => {})
@@ -137,6 +139,12 @@ export default function App() {
     setAllRules((all) => (all[id] ? all : { ...all, [id]: { ...data.defaultRules, fixed: [], excluded: [] } }))
   }, [])
 
+  const refreshUser = useCallback(() => api('/me').then(setUser, () => setUser(null)), [])
+  const loadSummary = useCallback(() => api('/summary').then(setSummary, () => {}), [])
+  useEffect(() => {
+    if (user) loadSummary()
+  }, [user?.id, tab, loadSummary])
+
   useEffect(() => {
     if (user) reload(gameId)
   }, [user?.id, gameId, reload])
@@ -146,6 +154,7 @@ export default function App() {
     setUser(null)
     setLoaded({})
     setAllRules({})
+    setSummary([])
     setTab('Gerador')
   }
 
@@ -179,6 +188,7 @@ export default function App() {
             >
               <span aria-hidden="true">{icons[t]}</span>
               {t}
+              {t === 'Meus jogos' && summary.some((s) => s.fresh) && <i className="dot" title="Resultado novo" />}
             </button>
           ))}
         </nav>
@@ -217,9 +227,21 @@ export default function App() {
         )}
         {!ready && <p>Carregando…</p>}
         {ready && tab === 'Gerador' && (
-          <Generator key={key} game={game} user={user} config={config} stats={stats} rules={rules} setRules={setRules} />
+          <Generator
+            key={key}
+            game={game}
+            user={user}
+            config={config}
+            stats={stats}
+            rules={rules}
+            setRules={setRules}
+            onUser={refreshUser}
+          />
         )}
-        {ready && tab === 'Meus jogos' && <Bets key={key} game={game} />}
+        {tab === 'Meus jogos' && (
+          <Summary list={summary} current={gameId} user={user} config={config} onPick={setGameId} onUser={refreshUser} />
+        )}
+        {ready && tab === 'Meus jogos' && <Bets key={key} game={game} onSeen={loadSummary} />}
         {ready && tab === 'Análises' && <Analysis game={game} stats={stats} />}
         {ready && tab === 'Testar regra' &&
           (user.full ? (

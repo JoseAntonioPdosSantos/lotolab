@@ -2,13 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import { api, money, pad, pct } from './api'
 import Machine, { reelsFor } from './Machine'
 import Rules from './Rules'
-import { Card, Slip, useAction } from './ui'
+import { Card, Modal, Slip, useAction } from './ui'
+import { Explain, Warning } from './Notices'
 
 const chance = (v) => (v > 0 && v < 0.1 ? 'menos de 0,1%' : pct(v))
 
-export default function Generator({ game, user, config, stats, rules, setRules }) {
+export default function Generator({ game, user, config, stats, rules, setRules, onUser }) {
   const [result, setResult] = useState(null)
-  const [contest, setContest] = useState(game.lastNumber + 1)
+  // Com o próximo concurso fechado, o plano completo já começa no seguinte.
+  const [contest, setContest] = useState(game.lastNumber + (game.nextClosed && user.full ? 2 : 1))
+  const [dialog, setDialog] = useState('') // 'aviso' ou 'chance'
   const { busy, message, run } = useAction()
 
   const games = user.full ? rules.games : Math.min(rules.games, config.freeGames)
@@ -34,6 +37,7 @@ export default function Generator({ game, user, config, stats, rules, setRules }
           setStopped(col)
           await wait(1300 / cols)
         }
+        if (!user.hideWarning) setDialog('aviso')
       } finally {
         setSpinning(false)
       }
@@ -78,7 +82,12 @@ export default function Generator({ game, user, config, stats, rules, setRules }
           {ready ? (
             <>
               <strong className="big">{chance(result.chances[0].pct)}</strong>
-              <span>de chance de pelo menos um jogo {result.chances[0].label}</span>
+              <span>
+                de chance de pelo menos um jogo {result.chances[0].label}{'\u00a0'}
+                <button className="info" onClick={() => setDialog('chance')} aria-label="De onde vem essa porcentagem?">
+                  i
+                </button>
+              </span>
             </>
           ) : (
             <span>{spinning ? 'Girando os rolos…' : 'Toque em girar para gerar seus jogos'}</span>
@@ -145,13 +154,11 @@ export default function Generator({ game, user, config, stats, rules, setRules }
             <p className="message">Não deu para cumprir tudo. Regras em conflito: {result.conflicts.join(', ')}.</p>
           )}
           <p>
-          <p>
             {result.chances
               .slice(1)
               .map((c) => `${c.label}: ${chance(c.pct)}`)
               .join(' · ')}
             {game.note && <small> {game.note}</small>}
-          </p>
           </p>
           <div className={game.n > 25 ? 'slips wide' : 'slips'}>
             {result.games.map((g, i) => (
@@ -161,6 +168,12 @@ export default function Generator({ game, user, config, stats, rules, setRules }
               </figure>
             ))}
           </div>
+          {game.nextClosed && (
+            <p className="message">
+              O concurso {game.lastNumber + 1} (sorteio em {game.nextDate}) já não aceita jogos.
+              {!user.full && ' Volte depois do resultado para salvar no próximo.'}
+            </p>
+          )}
           <div className="row savebar">
             Concurso <input type="number" value={contest} onChange={(e) => setContest(Number(e.target.value))} />
             <button onClick={save} disabled={busy}>
@@ -173,6 +186,12 @@ export default function Generator({ game, user, config, stats, rules, setRules }
           {message && <p className="message">{message}</p>}
         </Card>
       )}
+      {dialog === 'chance' && result && (
+        <Modal title="De onde vem essa porcentagem?" onClose={() => setDialog('')}>
+          <Explain game={game} games={result.games.length} chance={chance(result.chances[0].pct)} />
+        </Modal>
+      )}
+      {dialog === 'aviso' && <Warning onClose={() => setDialog('')} onHidden={onUser} />}
     </div>
   )
 }

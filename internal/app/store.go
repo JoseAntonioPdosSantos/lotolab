@@ -33,25 +33,37 @@ CREATE TABLE IF NOT EXISTS results(
 CREATE TABLE IF NOT EXISTS tickets(
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   game TEXT NOT NULL, contest INTEGER NOT NULL, numbers TEXT NOT NULL, created INTEGER NOT NULL,
-  UNIQUE(user_id, game, contest, numbers));`
+  UNIQUE(user_id, game, contest, numbers));
+CREATE TABLE IF NOT EXISTS schedule(
+  game TEXT PRIMARY KEY, number INTEGER NOT NULL, date TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS seen(
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  game TEXT NOT NULL, contest INTEGER NOT NULL, PRIMARY KEY(user_id, game));
+CREATE TABLE IF NOT EXISTS notified(
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  game TEXT NOT NULL, contest INTEGER NOT NULL, PRIMARY KEY(user_id, game, contest));`
 
 const sessionTTL = 30 * 24 * time.Hour
 
 type User struct {
-	ID        int64  `json:"id"`
-	Username  string `json:"username"`
-	Admin     bool   `json:"admin"`
-	Email     string `json:"email"`
-	PaidUntil int64  `json:"paidUntil"`
-	Full      bool   `json:"full"` // plano completo ativo
+	ID          int64  `json:"id"`
+	Username    string `json:"username"`
+	Admin       bool   `json:"admin"`
+	Email       string `json:"email"`
+	PaidUntil   int64  `json:"paidUntil"`
+	Full        bool   `json:"full"`        // plano completo ativo
+	Notify      bool   `json:"notify"`      // aceita e-mail quando os jogos são conferidos
+	HideWarning bool   `json:"hideWarning"` // dispensou o aviso sobre as apostas
 }
 
-const userColumns = "u.id,u.username,u.admin,u.email,u.paid_until"
+const userColumns = "u.id,u.username,u.admin,u.email,u.paid_until,u.notify,u.warning_until"
 
 func scanUser(row interface{ Scan(...any) error }, extra ...any) (User, error) {
 	var u User
-	err := row.Scan(append([]any{&u.ID, &u.Username, &u.Admin, &u.Email, &u.PaidUntil}, extra...)...)
+	var warningUntil int64
+	err := row.Scan(append([]any{&u.ID, &u.Username, &u.Admin, &u.Email, &u.PaidUntil, &u.Notify, &warningUntil}, extra...)...)
 	u.Full = u.Admin || u.PaidUntil > time.Now().Unix()
+	u.HideWarning = warningUntil > time.Now().Unix()
 	return u, err
 }
 
@@ -81,6 +93,8 @@ func migrate(db *sql.DB) error {
 	columns := []struct{ name, ddl string }{
 		{"email", "ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''"},
 		{"paid_until", "ALTER TABLE users ADD COLUMN paid_until INTEGER NOT NULL DEFAULT 0"},
+		{"notify", "ALTER TABLE users ADD COLUMN notify INTEGER NOT NULL DEFAULT 0"},
+		{"warning_until", "ALTER TABLE users ADD COLUMN warning_until INTEGER NOT NULL DEFAULT 0"},
 	}
 	for _, c := range columns {
 		var n int
@@ -249,6 +263,8 @@ type Bet struct {
 	Matched []int   `json:"matched"`
 	Won     bool    `json:"won"`
 	Prize   float64 `json:"prize"`
+	Date    string  `json:"date,omitempty"` // data do sorteio
+	Draw    [][]int `json:"draw,omitempty"` // dezenas sorteadas
 }
 
 // SaveBets grava os jogos; limit maior que zero restringe o total por concurso.
@@ -307,7 +323,9 @@ func (s *Store) Bets(userID int64, g *loto.Game) ([]Bet, error) {
 		if d, ok := byNumber[b.Contest]; ok {
 			game := g.Set(b.Numbers)
 			var matched loto.Set
+			b.Date = d.Date
 			for _, set := range d.Sets {
+				b.Draw = append(b.Draw, g.Numbers(set))
 				matched = matched.Or(game.And(set))
 				b.Won = b.Won || g.Pays(game.Common(set))
 			}
